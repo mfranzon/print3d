@@ -38,6 +38,8 @@ def _box_stl(path: Path, x: float, y: float, z: float) -> Path:
 
 
 def test_every_known_printer_has_its_presets_pinned():
+    # Configured printers live in configured_presets(), not in PRESETS: a
+    # configured printer has no folder until the user flattens one.
     assert set(printers.available()) == set(printers.PRESETS) >= set(BUILT_IN)
     for key in BUILT_IN:
         for name in ("machine.json", "process.json", "filament.json", "provenance.json"):
@@ -208,8 +210,11 @@ def test_flatten_resolves_a_printers_presets(tmp_path):
 
 
 def test_flatten_refuses_a_printer_it_has_no_presets_for(tmp_path):
-    with pytest.raises(FlattenError, match="a1-0.4, elegoo-cc-0.4, elegoo-cc2-0.4, p2s-0.4, x1c-0.4, x2d-0.4"):
+    with pytest.raises(FlattenError) as error:
         flatten_printer("a1mini-0.4", profiles_root=tmp_path, output_dir=tmp_path / "out")
+    known = str(error.value)
+    for key in (*printers.PRESETS, "orca-0.4"):
+        assert key in known
 
 
 def test_the_elegoo_printers_slice_in_elegooslicer():
