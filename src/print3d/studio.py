@@ -110,6 +110,15 @@ def _stage_windows_request(
     the `system` bundle directory it expects there. Returns the datadir to
     clean up when print3d created one (None for a user-supplied datadir).
     """
+    # Validate before mkdtemp: an error path must not leave a print3d-* dir.
+    for path in (request.input_mesh, request.output_dir, request.output_3mf):
+        if not str(path).startswith("/mnt/"):
+            raise StudioError(
+                f"A Windows slicer cannot use {path}; put the job under /mnt/<drive> "
+                "(set PRINT3D_JOBS to a Windows path)."
+            )
+    if request.assemble_list is not None and not str(request.assemble_list).startswith("/mnt/"):
+        raise StudioError("A Windows slicer needs the assemble list under /mnt/<drive>.")
     datadir = request.datadir
     cleanup: Path | None = None
     if not str(datadir).startswith("/mnt/"):
@@ -120,14 +129,6 @@ def _stage_windows_request(
             )
         datadir = Path(tempfile.mkdtemp(prefix="print3d-", dir=temp_root))
         cleanup = datadir
-    for path in (request.input_mesh, request.output_dir, request.output_3mf):
-        if not str(path).startswith("/mnt/"):
-            raise StudioError(
-                f"A Windows slicer cannot use {path}; put the job under /mnt/<drive> "
-                "(set PRINT3D_JOBS to a Windows path)."
-            )
-    if request.assemble_list is not None and not str(request.assemble_list).startswith("/mnt/"):
-        raise StudioError("A Windows slicer needs the assemble list under /mnt/<drive>.")
     return _copy_presets_to(request, datadir), cleanup
 
 

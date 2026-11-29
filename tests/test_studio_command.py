@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from print3d.studio import (
     SliceRequest,
     _arg_path,
@@ -106,6 +108,19 @@ def test_windows_staging_returns_a_cleanup_dir(tmp_path: Path, monkeypatch):
     assert staged.datadir == cleanup
     shutil.rmtree(cleanup)
     assert not cleanup.exists()
+
+
+def test_windows_staging_error_leaves_no_temp_dir(tmp_path: Path, monkeypatch):
+    from print3d import studio as S
+    from print3d.studio import StudioError
+
+    temp_root = tmp_path / "Temp"
+    temp_root.mkdir()
+    monkeypatch.setattr(S, "_windows_temp_root", lambda: temp_root)
+    request = _request(tmp_path)  # input_mesh under tmp_path, not /mnt/
+    with pytest.raises(StudioError):
+        S._stage_windows_request(request, Path("/mnt/c/OrcaSlicer/orca-slicer.exe"))
+    assert not list(temp_root.glob("print3d-*"))
 
 
 def test_windows_staging_copies_presets_into_the_datadir(tmp_path: Path):
