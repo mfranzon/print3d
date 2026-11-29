@@ -3,6 +3,7 @@
 Studio's GUI resolves `inherits` and `include` at runtime. The CLI does not.
 `--load-settings` / `--load-filaments` need a full config (`from` = User).
 """
+# bearbeitet mit Hilfe von coding-bot-public mit nous/tencent/hy4-flash:free — 2026-11-29
 
 from __future__ import annotations
 
@@ -28,6 +29,23 @@ class FlattenError(RuntimeError):
     """Raised when a profile tree cannot be flattened."""
 
 
+def _has_profile_tree(path: Path) -> bool:
+    return any((path / kind).is_dir() for kind in ("machine", "process", "filament"))
+
+
+def _orca_root_ok(path: Path) -> bool:
+    """A usable Orca root: one profile tree, a system vendor tree, or user presets."""
+    if _has_profile_tree(path):
+        return True
+    if any(_has_profile_tree(p) for p in path.iterdir() if p.is_dir()):
+        return True
+    if (path / "system").is_dir() and any(_has_profile_tree(p) for p in (path / "system").iterdir() if p.is_dir()):
+        return True
+    if (path / "user").is_dir() and any(_has_profile_tree(p) for p in (path / "user").iterdir() if p.is_dir()):
+        return True
+    return False
+
+
 def detect_profiles_root(
     slicer_path: str | None = None, vendor: str = "BBL", slicer: str = "bambu"
 ) -> Path:
@@ -41,9 +59,12 @@ def detect_profiles_root(
         config_home = Path(os.environ.get("XDG_CONFIG_HOME", "").strip() or Path.home() / ".config")
         candidates.extend(
             [
+                config_home / "OrcaSlicer",
                 config_home / "OrcaSlicer" / "system",
                 config_home / "OrcaSlicer" / "user",
+                Path.home() / "Library/Application Support/OrcaSlicer",
                 Path("/usr/share/OrcaSlicer/resources/profiles"),
+                Path("/Applications/OrcaSlicer.app/Contents/Resources/profiles"),
             ]
         )
         if slicer_path:
@@ -52,6 +73,7 @@ def detect_profiles_root(
                 [
                     slicer_exe.parent / "resources" / "profiles",
                     slicer_exe.parent / "resources" / "profiles" / "system",
+                    slicer_exe.parent.parent / "Resources" / "profiles",
                 ]
             )
         # WSL: the Windows side's OrcaSlicer profiles (resources tree or APPDATA).
@@ -61,15 +83,15 @@ def detect_profiles_root(
             if win_home.exists()
         )
         candidates.extend(
-            win_user / rel
+            win_user
             for win_user in Path("/mnt/c/Users").glob("*/AppData/Roaming/OrcaSlicer")
-            for rel in (Path("system"), Path("user"))
+            if win_user.exists()
         )
         for candidate in candidates:
-            # Only the configured vendor's tree counts: another vendor's (or a
-            # user/ backup) preset with the same name must not be picked here.
-            tree = candidate if vendor in ("", ".") else candidate / vendor
-            if (tree / "machine").is_dir() and (tree / "process").is_dir():
+            # Unlike Bambu/Elegoo, the default Orca vendor name is not a real
+            # folder. Accept any shaped tree and let build_name_index apply the
+            # documented precedence across vendors.
+            if _orca_root_ok(candidate):
                 return candidate
         raise FlattenError(
             "Could not find the OrcaSlicer profiles. Install OrcaSlicer or set ORCA_PROFILES_DIR."
@@ -116,40 +138,106 @@ def load_json(path: Path) -> dict[str, Any]:
     return data
 
 
-def build_name_index(profiles_root: Path, vendor: str = "BBL") -> dict[str, dict[str, Any]]:
-    """Presets of one vendor's tree, keyed by the `name` `inherits` resolves against.
+def _orca_tiers(profiles_root: Path, vendor: str) -> list[tuple[str, Path]]:
+    """Ordered Orca profile trees: explicit vendor, user presets, shared library, other vendors.
 
-    Only `profiles_root/<vendor>/{machine,process,filament}` is walked: another
-    vendor's tree, a user/ backup or an installed plugin's library may contain
-    presets with the same name, and picking the first one silently would slice
-    with the wrong profile. A conflicting duplicate inside the tree is an error.
+    The first tree that carries a name wins. This is deliberate: stock Orca
+    filaments inherit across vendors (OrcaFilamentLibrary, @System generics),
+    so a single vendor tree cannot resolve them.
     """
+    tiers: list[tuple[str, Path]] = []
+    seen: set[Path] = set()
+
+    def add(label: str, path: Path) -> None:
+        resolved = path.resolve()
+        if resolved in seen or not _has_profile_tree(path):
+            return
+        seen.add(resolved)
+        tiers.append((label, path))
+
+    if vendor not in ("", "."):
+        add(f"vendor:{vendor}", profiles_root / vendor)
+    user_root = profiles_root / "user"
+    if user_root.is_dir():
+        for profile_id in sorted(p for p in user_root.iterdir() if p.is_dir()):
+            add(f"user:{profile_id.name}", profile_id)
+    elif _has_profile_tree(profiles_root):
+        add("profiles-root", profiles_root)
+    system = profiles_root / "system" if (profiles_root / "system").is_dir() else profiles_root
+    if system.is_dir():
+        vendors = sorted(p for p in system.iterdir() if p.is_dir() and _has_profile_tree(p))
+        for path in vendors:
+            if path.name == "OrcaFilamentLibrary":
+                add("library", path)
+        for path in vendors:
+            if path.name != "OrcaFilamentLibrary":
+                add(f"system:{path.name}", path)
+    return tiers
+
+
+def build_name_index(
+    profiles_root: Path, vendor: str = "BBL", *, slicer: str = "bambu"
+) -> dict[str, dict[str, Any]]:
+    """Presets keyed by the `name` that `inherits` resolves against.
+
+    Bambu Studio and ElegooSlicer keep the original first-wins behaviour of a
+    single vendor tree. OrcaSlicer indexes system/* and user/<id> in a
+    deliberate precedence order; a conflicting duplicate inside one tier is
+    an error, a name from a lower-priority tier is ignored.
+    """
+    if slicer != "orca":
+        tree = profiles_root if vendor in ("", ".") else profiles_root / vendor
+        return _index_trees([("vendor", tree)], strict_duplicates=False)
+
+    trees = _orca_tiers(profiles_root, vendor)
+    if not trees:
+        raise FlattenError(f"No OrcaSlicer profile trees found under {profiles_root}")
+    return _index_trees(trees, strict_duplicates=True)
+
+
+def _index_trees(
+    trees: list[tuple[str, Path]], *, strict_duplicates: bool
+) -> dict[str, dict[str, Any]]:
     index: dict[str, dict[str, Any]] = {}
     sources: dict[str, Path] = {}
-    tree = profiles_root if vendor in ("", ".") else profiles_root / vendor
-    for kind in ("machine", "process", "filament"):
-        directory = tree / kind
-        if not directory.is_dir():
-            continue
-        # ElegooSlicer and OrcaSlicer nest printer profiles below the kind folder.
-        for path in sorted(directory.rglob("*.json")):
-            try:
-                data = load_json(path)
-            except (OSError, json.JSONDecodeError, FlattenError):
+    tiers: dict[str, str] = {}
+    for label, tree in trees:
+        for kind in ("machine", "process", "filament"):
+            directory = tree / kind
+            if not directory.is_dir():
                 continue
-            name = data.get("name")
-            if not isinstance(name, str) or not name:
-                continue
-            if name in index:
-                if index[name] == data:
+            # ElegooSlicer and OrcaSlicer nest printer profiles below the kind folder.
+            for path in sorted(directory.rglob("*.json")):
+                try:
+                    data = load_json(path)
+                except (OSError, json.JSONDecodeError, FlattenError):
                     continue
-                raise FlattenError(
-                    f"Two {kind} presets are named {name!r}: {sources[name]} and {path}. "
-                    "Select one vendor's profile tree with ORCA_PROFILES_DIR / PRINT3D_ORCA_VENDOR."
-                )
-            index[name] = data
-            sources[name] = path
+                name = data.get("name")
+                if not isinstance(name, str) or not name:
+                    continue
+                if name in index:
+                    if tiers[name] != label:
+                        continue  # lower/higher precedence tier already claimed the name
+                    if index[name] == data:
+                        continue
+                    if not strict_duplicates:
+                        continue
+                    raise FlattenError(
+                        f"Two {kind} presets are named {name!r}: {sources[name]} and {path}. "
+                        "Select one vendor's profile tree with ORCA_PROFILES_DIR / PRINT3D_ORCA_VENDOR."
+                    )
+                index[name] = data
+                sources[name] = path
+                tiers[name] = label
     return index
+
+
+def _vendor_tree(profiles_root: Path, vendor: str) -> Path:
+    """Where a vendor's `cli_config.json`/version live, in either layout."""
+    for candidate in (profiles_root / vendor, profiles_root / "system" / vendor):
+        if candidate.is_dir():
+            return candidate
+    return profiles_root
 
 
 def _merge(dst: dict[str, Any], src: dict[str, Any]) -> None:
@@ -219,7 +307,7 @@ def derive_nozzle_volume_type(
 
 
 def apply_cli_overlay(flat: dict[str, Any], profiles_root: Path, vendor: str = "BBL") -> bool:
-    path = profiles_root / vendor / "cli_config.json"
+    path = _vendor_tree(profiles_root, vendor) / "cli_config.json"
     if not path.is_file():
         return False
     try:
@@ -315,12 +403,15 @@ def write_profile(path: Path, data: dict[str, Any]) -> Path:
 
 
 def vendor_version(profiles_root: Path, vendor: str = "BBL") -> str | None:
-    """The version of Studio's Bambu Lab profile set, from BBL.json."""
-    try:
-        version = load_json(profiles_root / f"{vendor}.json").get("version")
-    except (OSError, json.JSONDecodeError, FlattenError):
-        return None
-    return str(version) if version else None
+    """The version of Studio's profile set, from <vendor>.json."""
+    for base in (profiles_root, _vendor_tree(profiles_root, vendor)):
+        try:
+            version = load_json(base / f"{vendor}.json").get("version")
+        except (OSError, json.JSONDecodeError, FlattenError):
+            continue
+        if version:
+            return str(version)
+    return None
 
 
 def flatten_presets(
@@ -344,7 +435,7 @@ def flatten_presets(
             "PRINT3D_ORCA_PROCESS and PRINT3D_ORCA_FILAMENT for your printer, or add "
             "a pinned PRESETS entry whose names exist in the OrcaSlicer profile tree."
         )
-    index = build_name_index(root, vendor)
+    index = build_name_index(root, vendor, slicer=slicer)
     machine = flatten_by_name(machine_leaf, index)
     process = flatten_by_name(process_leaf, index)
     filament_profiles = [flatten_by_name(name, index) for name in filaments]
@@ -356,8 +447,8 @@ def flatten_presets(
     is_orca = slicer == "orca" or vendor == "OrcaSlicer"
     normalize_for_cli(machine, "machine", machine_leaf, keep_inherits=not is_orca)
     normalize_for_cli(process, "process", process_leaf, keep_inherits=not is_orca)
-    if is_orca:
-        machine["print3d_slicer"] = "orca"
+    # The slicer is explicit in provenance.json below, not injected into
+    # machine.json as a foreign key or guessed from a printer model name.
     for name, filament in zip(filaments, filament_profiles, strict=True):
         normalize_for_cli(filament, "filament", name, keep_inherits=not is_orca)
         ensure_machine_in_compat(filament, machine_leaf)
@@ -375,6 +466,7 @@ def flatten_presets(
     provenance = {
         "profiles_root": _home_relative(root),
         "profiles_version": vendor_version(root, vendor),
+        "slicer": slicer,
         "machine": machine_leaf,
         "process": process_leaf,
         "filaments": filaments,

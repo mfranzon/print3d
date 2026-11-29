@@ -150,18 +150,22 @@ Bambu Studio and ElegooSlicer stay the pinned slicers. OrcaSlicer is a third,
 The flow is **name → flatten → choose → slice**:
 
 1. Point print3d at the executable and at one profile tree. `ORCA_PROFILES_DIR`
-   is the directory that contains a folder of `machine/`, `process/` and
-   `filament/` presets; `PRINT3D_ORCA_VENDOR` names that folder (default
-   `OrcaSlicer`). Only that folder is indexed, so a same-named preset in a
-   different vendor tree or in `user/` cannot be picked by accident.
+   is the OrcaSlicer directory that contains `system/<Vendor>/` and `user/<id>/`.
+   `PRINT3D_ORCA_VENDOR` names the preferred vendor (default `OrcaSlicer`,
+   which is *not* a real folder in a stock install). print3d indexes all
+   `system/*` vendors and `user/<id>` presets in a fixed precedence — selected
+   vendor, user presets, `OrcaFilamentLibrary`, then the other vendors — so
+   cross-vendor `inherits` parents resolve. A name in a higher-priority tree
+   wins; a conflicting duplicate inside one tree is an error.
+   `ORCA_SLICER_PATH` is the only binary override.
 
 2. Name the three presets of your printer. These are the exact `name` fields
    used by `inherits`, not file names:
 
    ```bash
    export ORCA_SLICER_PATH="/path/to/orca-slicer"   # or orca-slicer on PATH
-   export ORCA_PROFILES_DIR="/path/to/OrcaSlicer/system"
-   export PRINT3D_ORCA_VENDOR="OrcaSlicer"          # folder inside ORCA_PROFILES_DIR
+   export ORCA_PROFILES_DIR="/path/to/OrcaSlicer"   # contains system/ and user/
+   export PRINT3D_ORCA_VENDOR="Geeetech"            # preferred vendor folder
    export PRINT3D_ORCA_MACHINE="<your machine preset>"
    export PRINT3D_ORCA_PROCESS="<your process preset>"
    export PRINT3D_ORCA_FILAMENT="<your filament preset>"
@@ -178,8 +182,9 @@ The flow is **name → flatten → choose → slice**:
    ```
 
    `flatten` writes complete presets (`from: User`, no `include`) and a
-   `provenance.json` with the three preset names it resolved, so the sliced
-   job can be traced back to them. Re-run `flatten` after changing a preset.
+   `provenance.json` with the three preset names it resolved and the slicer
+   key, so the sliced job can be traced back to them. Re-run `flatten` after
+   changing a preset.
 
 OrcaSlicer's CLI is flag-compatible with Bambu Studio's (`--load-settings`,
 `--load-filaments`, `--slice`, `--export-3mf`), so the same slice path drives

@@ -18,6 +18,7 @@ one run with $PRINT3D_PRINTER. Without either, print3d slices for the X2D, as
 it always has. A choice that names a printer print3d has no presets for is an
 error, never a silent fall back to another printer.
 """
+# bearbeitet mit Hilfe von coding-bot-public mit nous/tencent/hy4-flash:free — 2026-11-29
 
 from __future__ import annotations
 
@@ -236,23 +237,37 @@ def read_printer(folder: Path) -> Printer:
         filament=str(filament_ids[0]),
         bed_type=str(process.get("curr_bed_type") or DEFAULT_BED_TYPE),
         filament_cost_per_kg=_first_float(filament.get("filament_cost")),
-        slicer=_slicer_for(folder.name, machine),
+        slicer=_slicer_for(folder.name, machine, folder),
     )
 
 
-def _slicer_for(key: str, machine: dict[str, Any]) -> str:
-    """The slicer for a folder: its PRESETS entry, a written marker, else the vendor its machine preset names."""
+def _slicer_for(key: str, machine: dict[str, Any], folder: Path | None = None) -> str:
+    """The slicer for a preset folder, from the most explicit source available.
+
+    PRESETS is explicit for pinned printers. A flattened configured printer
+    records `slicer` in its provenance.json, which `flatten` writes itself;
+    that is explicit too. `print3d_slicer` in machine.json is a legacy marker
+    from older flattened folders, kept for backwards compatibility only. The
+    old `printer_model` startswith("orca") guess was removed: a model name does
+    not say which CLI can read the folder.
+    """
     presets = all_presets().get(key)
     if presets is not None:
         return presets.slicer
+    if folder is not None:
+        try:
+            provenance = json.loads((folder / "provenance.json").read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            provenance = {}
+        slicer = provenance.get("slicer")
+        if slicer in SLICERS:
+            return slicer
     marker = str(machine.get("print3d_slicer", "")).strip().lower()
     if marker in SLICERS:
         return marker
     model = str(machine.get("printer_model") or machine.get("name") or "")
     if model.lower().startswith("elegoo"):
         return "elegoo"
-    if model.lower().startswith("orca"):
-        return "orca"
     return "bambu"
 
 

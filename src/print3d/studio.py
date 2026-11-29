@@ -5,6 +5,7 @@ Bambu Studio's, so one wrapper drives both. The request names which one, from
 the printer's presets: each slicer only reads its own vendor's profiles, so
 there is no falling back from one to the other.
 """
+# bearbeitet mit Hilfe von coding-bot-public mit nous/tencent/hy4-flash:free — 2026-11-29
 
 from __future__ import annotations
 
@@ -59,42 +60,66 @@ def _first_file(candidates: Iterable[str | Path]) -> Path | None:
     return None
 
 
-def _windows_slicer(binary: Path) -> bool:
-    """A Windows executable launched from WSL (its paths are not Linux paths)."""
-    return str(binary).lower().endswith(".exe") and str(binary).startswith("/mnt/")
+def _windows_slicer(binary: Path, slicer: str = "bambu") -> bool:
+    """A Windows OrcaSlicer launched from WSL (its paths are not Linux paths).
+
+    Bambu Studio and ElegooSlicer use the normal Linux path wrapper; only the
+    Orca WSL bridge stages a Windows-visible datadir and rewrites argv.
+    """
+    return (
+        slicer == "orca"
+        and str(binary).lower().endswith(".exe")
+        and str(binary).startswith("/mnt/")
+    )
 
 
-def _arg_path(value: str | Path, binary: Path) -> str:
+def _arg_path(value: str | Path, binary: Path, slicer: str = "bambu") -> str:
     """A path as the slicer process sees it: WSL mounts become Windows drives."""
     text = str(value)
-    if _windows_slicer(binary) and text.startswith("/mnt/"):
+    if _windows_slicer(binary, slicer) and text.startswith("/mnt/"):
         drive, _, rest = text[5:].partition("/")
         return f"{drive.upper()}:/{rest}"
     return text
 
 
-def _stage_windows_request(request: SliceRequest, binary: Path) -> SliceRequest:
+def _windows_temp_root() -> Path | None:
+    """The current Windows user's Temp, not Default/Public or the first glob hit."""
+    names = [os.environ.get("USERNAME", "").strip(), Path.home().name]
+    for name in names:
+        if not name:
+            continue
+        candidate = Path("/mnt/c/Users") / name / "AppData" / "Local" / "Temp"
+        if candidate.is_dir():
+            return candidate
+    for root in sorted(Path("/mnt/c/Users").glob("*")):
+        if root.name.lower() in {"default", "public", "all users"}:
+            continue
+        candidate = root / "AppData" / "Local" / "Temp"
+        if candidate.is_dir():
+            return candidate
+    return None
+
+
+def _stage_windows_request(
+    request: SliceRequest, binary: Path
+) -> tuple[SliceRequest, Path | None]:
     """Make the presets and datadir readable by a Windows slicer launched from WSL.
 
     The package profiles live under the WSL home, which the Windows binary
     cannot open. Copy them into a Windows-visible datadir and give OrcaSlicer
-    the `system` bundle directory it expects there.
+    the `system` bundle directory it expects there. Returns the datadir to
+    clean up when print3d created one (None for a user-supplied datadir).
     """
     datadir = request.datadir
+    cleanup: Path | None = None
     if not str(datadir).startswith("/mnt/"):
-        candidate = next(
-            (
-                root / "AppData" / "Local" / "Temp"
-                for root in sorted(Path("/mnt/c/Users").glob("*"))
-                if (root / "AppData" / "Local" / "Temp").is_dir()
-            ),
-            None,
-        )
-        if candidate is None:
+        temp_root = _windows_temp_root()
+        if temp_root is None:
             raise StudioError(
                 "A Windows slicer needs its job under /mnt/<drive> (set PRINT3D_JOBS to a Windows path)."
             )
-        datadir = candidate / f"print3d-{uuid.uuid4().hex}"
+        datadir = Path(tempfile.mkdtemp(prefix="print3d-", dir=temp_root))
+        cleanup = datadir
     for path in (request.input_mesh, request.output_dir, request.output_3mf):
         if not str(path).startswith("/mnt/"):
             raise StudioError(
@@ -103,7 +128,7 @@ def _stage_windows_request(request: SliceRequest, binary: Path) -> SliceRequest:
             )
     if request.assemble_list is not None and not str(request.assemble_list).startswith("/mnt/"):
         raise StudioError("A Windows slicer needs the assemble list under /mnt/<drive>.")
-    return _copy_presets_to(request, datadir)
+    return _copy_presets_to(request, datadir), cleanup
 
 
 def _copy_presets_to(request: SliceRequest, datadir: Path) -> SliceRequest:
@@ -169,7 +194,7 @@ def find_elegoo(search_path: str | None = None) -> Path:
 
 def find_orca(search_path: str | None = None) -> Path:
     """OrcaSlicer's CLI. Its command line is flag-compatible with Bambu Studio's."""
-    env = (os.environ.get("ORCA_SLICER_PATH") or os.environ.get("ORCA_SLICER_BIN") or "").strip()
+    env = os.environ.get("ORCA_SLICER_PATH", "").strip()
     candidates: list[str | Path] = [env] if env else []
     for name in ("orca-slicer", "OrcaSlicer", "orca-slicer.exe"):
         if which := shutil.which(name, path=search_path):
@@ -181,6 +206,8 @@ def find_orca(search_path: str | None = None) -> Path:
             "/usr/local/bin/orca-slicer",
             str(Path.home() / ".local/bin/orca-slicer"),
             "/snap/bin/orca-slicer",
+            "/Applications/OrcaSlicer.app/Contents/MacOS/orca-slicer",
+            "/Applications/OrcaSlicer.app/Contents/MacOS/OrcaSlicer",
         ]
     )
     # WSL: OrcaSlicer installed on the Windows side is reachable through /mnt/c.
@@ -210,12 +237,15 @@ def find_slicer(slicer: str = "bambu", search_path: str | None = None) -> Path:
 
 
 def _common_prefix(studio: Path, request: SliceRequest) -> list[str]:
-    filaments = ";".join(_arg_path(path.resolve(), studio) for path in request.filaments)
-    settings = ";".join(_arg_path(path.resolve(), studio) for path in (request.machine, request.process))
+    filaments = ";".join(_arg_path(path.resolve(), studio, request.slicer) for path in request.filaments)
+    settings = ";".join(
+        _arg_path(path.resolve(), studio, request.slicer)
+        for path in (request.machine, request.process)
+    )
     command = [
         str(studio),
         "--datadir",
-        _arg_path(request.datadir.resolve(), studio),
+        _arg_path(request.datadir.resolve(), studio, request.slicer),
         "--debug",
         str(request.debug_level),
     ]
@@ -237,7 +267,7 @@ def _common_prefix(studio: Path, request: SliceRequest) -> list[str]:
             "--curr-bed-type",
             request.bed_type,
             "--outputdir",
-            _arg_path(request.output_dir.resolve(), studio),
+            _arg_path(request.output_dir.resolve(), studio, request.slicer),
         ]
     )
     return command
@@ -245,8 +275,8 @@ def _common_prefix(studio: Path, request: SliceRequest) -> list[str]:
 
 def _models(request: SliceRequest, studio: Path, input_path: Path | None = None) -> list[str]:
     if request.assemble_list is not None:
-        return ["--load-assemble-list", _arg_path(request.assemble_list.resolve(), studio)]
-    return [_arg_path((input_path or request.input_mesh).resolve(), studio)]
+        return ["--load-assemble-list", _arg_path(request.assemble_list.resolve(), studio, request.slicer)]
+    return [_arg_path((input_path or request.input_mesh).resolve(), studio, request.slicer)]
 
 
 def assemble_list(objects: list[dict[str, Any]]) -> dict[str, Any]:
@@ -394,54 +424,59 @@ def run_slice(
     binary = studio or find_slicer(request.slicer)
     plan = slice_plan(request, studio=binary)
     plan["dry_run"] = False
-    if _windows_slicer(binary):
-        request = _stage_windows_request(request, binary)
+    cleanup: Path | None = None
+    if request.slicer == "orca" and _windows_slicer(binary, request.slicer):
+        request, cleanup = _stage_windows_request(request, binary)
         plan["request"] = _request_dict(request)
-    if request.slicer == "orca":
-        # OrcaSlicer's CLI resolves presets against a bundle under the datadir.
-        (request.datadir / "system").mkdir(parents=True, exist_ok=True)
-    request.datadir.mkdir(parents=True, exist_ok=True)
-    request.output_dir.mkdir(parents=True, exist_ok=True)
-    request.output_3mf.parent.mkdir(parents=True, exist_ok=True)
-    project = project_3mf_path(request)
-    project.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        if request.slicer == "orca":
+            # OrcaSlicer's CLI resolves presets against a bundle under the datadir.
+            (request.datadir / "system").mkdir(parents=True, exist_ok=True)
+        request.datadir.mkdir(parents=True, exist_ok=True)
+        request.output_dir.mkdir(parents=True, exist_ok=True)
+        request.output_3mf.parent.mkdir(parents=True, exist_ok=True)
+        project = project_3mf_path(request)
+        project.parent.mkdir(parents=True, exist_ok=True)
 
-    # Existing exports are never evidence of this invocation's success. Keep
-    # both stages private until both new archives have passed validation.
-    with tempfile.TemporaryDirectory(dir=request.output_dir, prefix=".print3d-") as temporary:
-        staging = Path(temporary)
-        project_dir, slice_dir = staging / "project", staging / "slice"
-        project_dir.mkdir()
-        slice_dir.mkdir()
-        exported_project = project_dir / project.name
-        exported = slice_dir / request.output_3mf.name
-        project_request = replace(request, output_dir=project_dir, output_project_3mf=exported_project)
-        slice_request = replace(request, output_dir=slice_dir, output_3mf=exported)
+        # Existing exports are never evidence of this invocation's success. Keep
+        # both stages private until both new archives have passed validation.
+        with tempfile.TemporaryDirectory(dir=request.output_dir, prefix=".print3d-") as temporary:
+            staging = Path(temporary)
+            project_dir, slice_dir = staging / "project", staging / "slice"
+            project_dir.mkdir()
+            slice_dir.mkdir()
+            exported_project = project_dir / project.name
+            exported = slice_dir / request.output_3mf.name
+            project_request = replace(request, output_dir=project_dir, output_project_3mf=exported_project)
+            slice_request = replace(request, output_dir=slice_dir, output_3mf=exported)
 
-        project_cmd = build_project_command(binary, project_request)
-        plan["executed_project_command"] = project_cmd
-        project_result = _run(project_cmd, timeout_s)
-        _require_file(exported_project, project_result, "project export")
-        _validate_archive(exported_project, "project export")
+            project_cmd = build_project_command(binary, project_request)
+            plan["executed_project_command"] = project_cmd
+            project_result = _run(project_cmd, timeout_s)
+            _require_file(exported_project, project_result, "project export")
+            _validate_archive(exported_project, "project export")
 
-        # Slice the STL, not the project 3mf. --load-settings on 3mf input has
-        # segfaulted Studio CLI (bambulab/BambuStudio#10402).
-        slice_cmd = build_slice_command(binary, slice_request, input_path=request.input_mesh)
-        plan["executed_command"] = slice_cmd
-        slice_result = _run(slice_cmd, timeout_s)
-        _require_file(exported, slice_result, "slice")
-        _validate_archive(exported, "slice", sliced=True)
+            # Slice the STL, not the project 3mf. --load-settings on 3mf input has
+            # segfaulted Studio CLI (bambulab/BambuStudio#10402).
+            slice_cmd = build_slice_command(binary, slice_request, input_path=request.input_mesh)
+            plan["executed_command"] = slice_cmd
+            slice_result = _run(slice_cmd, timeout_s)
+            _require_file(exported, slice_result, "slice")
+            _validate_archive(exported, "slice", sliced=True)
 
-        # Each file is replaced atomically. The pair is not a filesystem
-        # transaction; the pipeline marks publication failures as failed runs.
-        _publish(exported_project, project)
-        _publish(exported, request.output_3mf)
+            # Each file is replaced atomically. The pair is not a filesystem
+            # transaction; the pipeline marks publication failures as failed runs.
+            _publish(exported_project, project)
+            _publish(exported, request.output_3mf)
 
-    plan["returncode"] = slice_result.returncode
-    plan["stdout"] = slice_result.stdout
-    plan["stderr"] = slice_result.stderr
-    plan["output_3mf"] = str(request.output_3mf)
-    plan["output_project_3mf"] = str(project)
-    plan["output_size_bytes"] = request.output_3mf.stat().st_size
-    plan["project_size_bytes"] = project.stat().st_size
-    return plan
+        plan["returncode"] = slice_result.returncode
+        plan["stdout"] = slice_result.stdout
+        plan["stderr"] = slice_result.stderr
+        plan["output_3mf"] = str(request.output_3mf)
+        plan["output_project_3mf"] = str(project)
+        plan["output_size_bytes"] = request.output_3mf.stat().st_size
+        plan["project_size_bytes"] = project.stat().st_size
+        return plan
+    finally:
+        if cleanup is not None:
+            shutil.rmtree(cleanup, ignore_errors=True)
