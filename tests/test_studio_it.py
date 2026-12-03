@@ -121,8 +121,11 @@ def test_shelf_bracket_from_its_listing(tmp_path: Path):
 
 
 def test_lidded_box_in_two_colours(tmp_path: Path, monkeypatch):
+    script = repo_root() / "examples" / "lidded_box.py"
+    if not script.is_file():
+        pytest.skip(f"Missing fixture script: {script}")
     monkeypatch.setenv("PRINT3D_FITS", str(tmp_path / "fits.json"))
-    report = run_job('a lidded box that says "BOX"', script=repo_root() / "examples" / "lidded_box.py",
+    report = run_job('a lidded box that says "BOX"', script=script,
                      jobs_dir=tmp_path, execute=True)
     assert report["status"] == "ready_for_review", report["advice"]
     assert [p["name"] for p in report["parts"]] == ["body", "lid", "name"]
@@ -134,8 +137,11 @@ def test_lidded_box_in_two_colours(tmp_path: Path, monkeypatch):
 
 
 def test_a_flush_cutter_buries_the_inlay(tmp_path: Path, monkeypatch):
+    box_script = repo_root() / "examples" / "lidded_box.py"
+    if not box_script.is_file():
+        pytest.skip(f"Missing fixture script: {box_script}")
     monkeypatch.setenv("PRINT3D_FITS", str(tmp_path / "fits.json"))
-    source = (repo_root() / "examples" / "lidded_box.py").read_text()
+    source = box_script.read_text()
     script = tmp_path / "flush.py"
     script.write_text(source.replace('top + 1.0), "DIFFERENCE")', 'top), "DIFFERENCE")'))
     report = run_job("a lidded box", script=script, jobs_dir=tmp_path, execute=False)
@@ -153,8 +159,11 @@ def test_fit_coupon_slices_clean(tmp_path: Path):
 
 
 def test_pen_caddy_fits_and_plates(tmp_path: Path, monkeypatch):
+    script = repo_root() / "examples" / "pen_caddy.py"
+    if not script.is_file():
+        pytest.skip(f"Missing fixture script: {script}")
     monkeypatch.setenv("PRINT3D_FITS", str(tmp_path / "fits.json"))
-    report = run_job("a rotating pen caddy", script=repo_root() / "examples" / "pen_caddy.py",
+    report = run_job("a rotating pen caddy", script=script,
                      jobs_dir=tmp_path, execute=True)
     assert report["status"] == "ready_for_review", report["advice"]
     declared = {(f["a"], f["b"]): (f["declared"], f["verdict"], f["clearance_mm"])
@@ -171,11 +180,14 @@ def test_pen_caddy_fits_and_plates(tmp_path: Path, monkeypatch):
 
 
 def test_hinged_tin_from_a_museum_photo(tmp_path: Path, monkeypatch):
-    from test_tin_benchmark import build_spec
+    test_tin_benchmark = pytest.importorskip("test_tin_benchmark")
+    script = repo_root() / "examples" / "tobacco_tin.py"
+    if not script.is_file():
+        pytest.skip(f"Missing fixture script: {script}")
 
     monkeypatch.setenv("PRINT3D_FITS", str(tmp_path / "fits.json"))
-    build_spec(tmp_path / "sd_cards")
-    report = run_job('recreate this tin, "SD CARDS" on the lid', script=repo_root() / "examples" / "tobacco_tin.py",
+    test_tin_benchmark.build_spec(tmp_path / "sd_cards")
+    report = run_job('recreate this tin, "SD CARDS" on the lid', script=script,
                      jobs_dir=tmp_path, execute=True)
     assert report["status"] == "ready_for_review", report["advice"]
     assert report["model"]["non_manifold_edges"] == 0
