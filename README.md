@@ -27,7 +27,9 @@ idea -> Blender script -> mesh -> checks -> slice -> .3mf -> you print from the 
              +---- fix the script --+
 ```
 
-Nothing here talks to the printer.
+Nothing here talks to the printer. You can also
+[try the print3d workflow online](https://socialistic.ai/en/skill/print3d-0b76b1?utm_source=github&utm_medium=readme&utm_campaign=20261204-3d-modeling-social-skills&utm_content=hyperlink)
+before setting up Blender and a slicer locally.
 
 ## Install in Hermes
 
