@@ -139,6 +139,29 @@ On the P2S, the X1 Carbon and the A1 every colour after the first is a filament
 change through the AMS, with a purge each time and a prime tower beside the part,
 so a multi-colour part takes more time and filament than on the X2D.
 
+## Sculta, an optional engine
+
+Blender does the modelling. For a single part you can ask for
+[Sculta](https://github.com/wrong-nebula/sculta) instead, a small standalone
+program that builds a part in milliseconds from a script of its own:
+
+```bash
+print3d make "a 40mm drawer knob" --engine sculta   # writes model.sculta
+```
+
+or ask the agent to use Sculta. A job that has a `model.sculta` keeps using it;
+everything after modelling is the same. Install
+[Sculta 0.5.1](https://github.com/wrong-nebula/sculta/releases/tag/v0.5.1)
+yourself, on `PATH` or named by `SCULTA_BIN`. print3d accepts only that version.
+
+It is experimental. Sculta 0.5.1 can return a part that is the wrong size and
+report no error, on octagons and other regular outlines
+([#917](https://github.com/wrong-nebula/sculta/issues/917)) and on some unions
+([#928](https://github.com/wrong-nebula/sculta/issues/928)). The mesh checks do
+not catch that, so compare the size in the report with what you asked for.
+Several parts, colours and fits need Blender, and so do the hand-off renders and
+the Hermes install.
+
 ## What it runs and reaches
 
 - **Local programs:** Blender, to run the model scripts the agent writes and to
@@ -147,7 +170,9 @@ so a multi-colour part takes more time and filament than on the X2D.
   user's permissions, outside Hermes's terminal sandbox. The plugin marks its
   server untrusted, so Hermes asks before any tool that runs a script or writes
   files (`make`, `fit_coupon`, `handoff`, `measure_*`, `fits` with values);
-  the read-only tools run without asking.
+  the read-only tools run without asking. Sculta, if you opt in, is one more
+  child process; its scripts are not Python, and `load()` reads only the folder
+  the script is in.
 - **Files:** jobs are written to `~/print3d/jobs` (or `$PRINT3D_JOBS`), and
   print3d reads the photos you point it at. Your printer clearances are saved in
   `~/print3d/fits.json`, the printer you chose in `~/print3d/printer.json`.

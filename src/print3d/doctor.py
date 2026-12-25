@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import os
 import platform
 import re
 import subprocess
 import tempfile
+from pathlib import Path
 from typing import Any
 
 from print3d.app_version import macos_bundle_version, windows_file_version
 from print3d.blender import BlenderError, find_blender
 from print3d.printers import printer_info
+from print3d.sculta import SCULTA_ENV, ScultaError, find_sculta, require_version
 from print3d.studio import StudioError, find_slicer
 
 PROBE_TIMEOUT = 5
@@ -37,7 +40,22 @@ def discover_dependencies() -> dict[str, dict[str, Any]]:
             continue
         check["path"] = str(binary)
         check.update(status="available", ready=True, message="Executable found.")
+    # Opt-in, so its absence is not a problem to report, unless SCULTA_BIN asks for it.
+    try:
+        checks["sculta"] = {"path": str(find_sculta()), "version": None, "ready": True, "status": "available",
+                            "optional": True, "message": "Executable found."}
+    except ScultaError as exc:
+        if os.environ.get(SCULTA_ENV, "").strip():
+            checks["sculta"] = {"path": None, "version": None, "ready": False, "status": "missing",
+                                "optional": True, "message": str(exc)}
     return checks
+
+
+def _check_sculta(check: dict[str, Any]) -> None:
+    try:
+        check.update(version=require_version(Path(check["path"])), message="Dependency probe succeeded.")
+    except ScultaError as exc:
+        check.update(status="unavailable", ready=False, message=str(exc))
 
 
 def _probe(binary: str, flag: str) -> subprocess.CompletedProcess:
@@ -63,6 +81,9 @@ def dependency_status() -> dict[str, Any]:
     checks = discover_dependencies()
     for name, check in checks.items():
         if not check["ready"]:
+            continue
+        if name == "sculta":
+            _check_sculta(check)
             continue
         # Studio readiness is discovery-based. Its GUI startup/help behavior
         # must not prevent modelling; the version probe is informational only.
@@ -95,4 +116,4 @@ def dependency_status() -> dict[str, Any]:
             check["message"] = f"Dependency probe exited {result.returncode}. {result.stderr[-ERROR_TAIL:].strip()}".rstrip()
             if required:
                 check.update(status="unavailable", ready=False)
-    return {"ready": all(check["ready"] for check in checks.values()), "dependencies": checks}
+    return {"ready": all(check["ready"] for check in checks.values() if not check.get("optional")), "dependencies": checks}
