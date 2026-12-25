@@ -82,6 +82,10 @@ Replace the scaffold's body with the real part. The contract:
 the bpy recipes, the gotchas that cost an iteration, and the move each check
 asks for.
 
+**Sculta instead of Blender.** Only when the user asks for it, and only for a
+single part: `print3d make "<prompt>" --engine sculta` scaffolds `model.sculta`.
+Read `references/sculta.md` first; the contract above is Blender's.
+
 ## 4. Run the loop until it goes green
 
 ```bash
@@ -92,7 +96,7 @@ Models, DFM-checks, slices with the pinned presets of the chosen printer, and
 reports. The run is
 **red** when `severity` is `error` — exit code 1, `status: needs_work`.
 
-While red: read `advice`, apply the `fix` each note carries to `model.py`, run
+While red: read `advice`, apply the `fix` each note carries to the model script, run
 again. Each note is phrased as a change to the model, because that is where the
 fix lives. `jobs/<slug>/history.jsonl` accumulates what each iteration changed.
 

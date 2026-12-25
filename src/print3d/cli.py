@@ -20,9 +20,10 @@ from print3d.handoff import build_handoff
 from print3d.likeness import check_job
 from print3d.paths import coupon_script, default_profiles_dir, job_path, safe_name
 from print3d.photo import grid, meet
-from print3d.pipeline import _model_params, run_job
+from print3d.pipeline import ENGINES, _model_params, run_job, script_engine
 from print3d.printability import advise, analyze_mesh, analyze_slice, dfm_advice, worst_severity
 from print3d.project import inspect_project
+from print3d.sculta import run_sculta_script
 from print3d.studio import SliceRequest, slice_plan
 from print3d.viewer import build_viewer
 
@@ -37,6 +38,7 @@ def cmd_make(args: argparse.Namespace) -> int:
         args.prompt,
         script=Path(args.script) if args.script else None,
         mesh=Path(args.mesh) if args.mesh else None,
+        engine=args.engine,
         color=args.color,
         execute=not args.dry_run,
     )
@@ -48,7 +50,9 @@ def cmd_model(args: argparse.Namespace) -> int:
     params = {"fit": load_fits()["clearance_mm"], **(json.loads(args.params) if args.params else {})}
     if args.prompt:
         params = {**_model_params(parse_brief(args.prompt)), **params}
-    _print_json(run_model_script(Path(args.script), Path(args.out), params=params))
+    script = Path(args.script)
+    run_script = run_sculta_script if script_engine(script) == "sculta" else run_model_script
+    _print_json(run_script(script, Path(args.out), params=params))
     return 0
 
 
@@ -292,15 +296,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    make_cmd = sub.add_parser("make", help="Model in Blender, DFM, slice, and report printability")
+    make_cmd = sub.add_parser("make", help="Model, DFM, slice, and report printability")
     make_cmd.add_argument("prompt")
-    make_cmd.add_argument("--script", help="Blender model script (default: jobs/<slug>/model.py)")
+    make_cmd.add_argument("--script", help="Model script: Blender .py or Sculta .sculta (default: the one in jobs/<slug>)")
+    make_cmd.add_argument("--engine", choices=ENGINES,
+                          help="Modelling engine for a new job (default: blender; sculta makes single parts)")
     make_cmd.add_argument("--mesh", help="Skip modelling and use this STL")
     make_cmd.add_argument("--color")
     make_cmd.add_argument("--dry-run", action="store_true")
     make_cmd.set_defaults(func=cmd_make)
 
-    model_cmd = sub.add_parser("model", help="Run a Blender model script to an STL")
+    model_cmd = sub.add_parser("model", help="Run a Blender .py or Sculta .sculta model script to an STL")
     model_cmd.add_argument("script")
     model_cmd.add_argument("out")
     model_cmd.add_argument("--prompt", default="")

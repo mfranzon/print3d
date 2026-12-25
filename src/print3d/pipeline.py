@@ -36,11 +36,15 @@ from print3d.printability import (
     worst_severity,
 )
 from print3d.project import extract_plate_png, inspect_project
+from print3d.sculta import SUFFIX as SCULTA_SUFFIX
+from print3d.sculta import ScultaError, run_sculta_script, scaffold_sculta
 from print3d.spec import load_spec, model_dims
 from print3d.studio import SliceRequest, assemble_list, find_slicer, run_slice, slice_plan
 from print3d.viewer import build_viewer
 
 MODEL_SCRIPT = "model.py"
+SCULTA_SCRIPT = "model.sculta"
+ENGINES = ("blender", "sculta")
 HISTORY = "history.jsonl"
 
 
@@ -60,21 +64,39 @@ def _model_params(brief: PrintBrief) -> dict[str, Any]:
     }
 
 
-def _resolve_script(brief: PrintBrief, job_dir: Path, script: Path | None) -> Path:
+def script_engine(script: Path) -> str:
+    return "sculta" if script.suffix.lower() == SCULTA_SUFFIX else "blender"
+
+
+def _resolve_script(brief: PrintBrief, job_dir: Path, script: Path | None, engine: str | None = None) -> Path:
+    if engine is not None and engine not in ENGINES:
+        raise PipelineError(f"engine {engine!r}: use one of {', '.join(ENGINES)}")
     if script is not None:
+        if engine is not None and engine != script_engine(script):
+            raise PipelineError(f"{script.name} is a {script_engine(script)} script, not {engine}.")
         resolved = script.expanduser().resolve()
         if not resolved.is_file():
             raise PipelineError(f"Model script does not exist: {resolved}")
         return resolved
-    in_job = job_dir / MODEL_SCRIPT
+    in_blender, in_sculta = job_dir / MODEL_SCRIPT, job_dir / SCULTA_SCRIPT
+    if engine is None:
+        if in_blender.is_file() and in_sculta.is_file():
+            raise PipelineError(
+                f"{job_dir} has both {MODEL_SCRIPT} and {SCULTA_SCRIPT}: say which with the engine option "
+                "(blender or sculta), or move one away."
+            )
+        engine = "sculta" if in_sculta.is_file() else "blender"
+    in_job = in_sculta if engine == "sculta" else in_blender
     if in_job.is_file():
         return in_job
-    scaffold_script(
-        in_job,
-        prompt=brief.prompt,
-        slug=brief.slug,
-        size=brief.target_size_mm or (40.0, 40.0, 40.0),
-    )
+    size = brief.target_size_mm or (40.0, 40.0, 40.0)
+    if engine == "sculta":
+        scaffold_sculta(in_job, prompt=brief.prompt, size=size)
+        raise PipelineError(
+            f"No model yet. A starter script is at {in_job} - write the part in it "
+            "(Sculta, units are mm) and run again. See the skill's references/sculta.md."
+        )
+    scaffold_script(in_job, prompt=brief.prompt, slug=brief.slug, size=size)
     raise PipelineError(
         f"No model yet. A starter script is at {in_job} - write the part in it "
         "(bpy, 1 unit = 1 mm) and run again, or pass --script/--mesh. "
@@ -99,6 +121,7 @@ def run_job(
     *,
     script: Path | None = None,
     mesh: Path | None = None,
+    engine: str | None = None,
     color: str | None = None,
     execute: bool = True,
     jobs_dir: Path | None = None,
@@ -113,7 +136,7 @@ def run_job(
     _save_report(job_dir, report)
     try:
         result = _run_job(
-            brief, job_dir, report, script=script, mesh=mesh, execute=execute,
+            brief, job_dir, report, script=script, mesh=mesh, engine=engine, execute=execute,
             profiles=profiles_dir or default_profiles_dir(),
         )
     except Exception as exc:
@@ -131,6 +154,7 @@ def _run_job(
     *,
     script: Path | None,
     mesh: Path | None,
+    engine: str | None,
     execute: bool,
     profiles: Path,
 ) -> dict[str, Any]:
@@ -157,10 +181,10 @@ def _run_job(
         if not mesh_path.is_file():
             raise PipelineError(f"Mesh does not exist: {mesh_path}")
     else:
-        model_script = _resolve_script(brief, job_dir, script)
+        model_script = _resolve_script(brief, job_dir, script, engine)
 
     # Keep scaffolding and dry runs usable without the slicer. For a real run,
-    # fail inside the report lifecycle before Blender can overwrite geometry.
+    # fail inside the report lifecycle before modelling can overwrite geometry.
     if execute:
         find_slicer(printer.slicer)
 
@@ -169,14 +193,16 @@ def _run_job(
     else:
         mesh_path = job_dir / "mesh" / f"{brief.slug}.stl"
         try:
-            report["model"] = run_model_script(
+            engine = script_engine(model_script)
+            run_script = run_sculta_script if engine == "sculta" else run_model_script
+            report["model"] = run_script(
                 model_script,
                 mesh_path,
                 params={**_model_params(brief), "dims": model_dims(spec), "fit": fits["clearance_mm"]},
             )
-        except BlenderError as exc:
+        except (BlenderError, ScultaError) as exc:
             raise PipelineError(str(exc)) from exc
-        report["model"]["source"] = "blender"
+        report["model"]["source"] = engine
 
     if report["model"].get("parts"):
         return _run_parts(brief, job_dir, profiles, printer, spec, fits, mesh_path, report, execute)
