@@ -1,14 +1,19 @@
 """Slicer CLI wrapper. Isolated --datadir, dry-run first.
 
 The command line of ElegooSlicer (an OrcaSlicer fork) is flag-compatible with
-Bambu Studio's, so one wrapper drives both. The request names which one, from
-the printer's presets: each slicer only reads its own vendor's profiles, so
-there is no falling back from one to the other.
+Bambu Studio's, so one wrapper drives both. PrusaSlicer uses its own CLI flags
+(--load, --export-3mf, --export-gcode, --merge) and produces an editable .3mf
+plus plain-text .gcode. The request names which slicer to run from the
+printer's presets: each slicer only reads its own vendor's profiles, so there
+is no falling back from one to the other.
 """
 
 from __future__ import annotations
 
+import glob
 import os
+import platform
+import re
 import shutil
 import subprocess
 import tempfile
@@ -18,10 +23,11 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Iterable
 
+from print3d.app_version import macos_bundle_version, windows_file_version
 from print3d.printers import SLICERS
 from print3d.project import ProjectError, inspect_project
 from print3d.repair_3mf import RepairError, repair_bambu_3mf
-from print3d.windows import elegoo_locations, studio_locations
+from print3d.windows import elegoo_locations, prusa_locations, studio_locations
 
 
 class StudioError(RuntimeError):
@@ -49,11 +55,51 @@ class SliceRequest:
     assemble_list: Path | None = None
     # Which slicer reads the presets: a key of printers.SLICERS.
     slicer: str = "bambu"
+    # PrusaSlicer options: multiple input STLs on one plate, --merge / --dont-arrange,
+    # and a single flattened config (.json for 3.x, .ini for 2.x).
+    input_meshes: tuple[Path, ...] = ()
+    merge: bool = False
+    dont_arrange: bool = False
+    prusa_config: Path | None = None
+
+
+_SEMVER_RE = re.compile(
+    r"(\d+)\.(\d+)(?:\.(\d+))?(?:-([A-Za-z0-9]+(?:\.[A-Za-z0-9]+)*))?"
+)
+
+
+def _glob_version_key(path: Path) -> tuple[Any, ...]:
+    """Sort versioned binaries/AppImages highest first, with releases above prereleases."""
+    name = path.name
+    match = _SEMVER_RE.search(name)
+    natural = [(1, int(p)) if p.isdigit() else (0, p) for p in re.split(r"(\d+)", str(path))]
+    if not match:
+        return (0, (0, 0, 0), 0, (), natural)
+    major, minor, patch = int(match.group(1)), int(match.group(2)), int(match.group(3) or 0)
+    prerelease = match.group(4)
+    is_release = 0 if prerelease else 1
+    pre_key = (
+        tuple((1, int(p)) if p.isdigit() else (0, p.lower()) for p in re.split(r"(\d+)", prerelease))
+        if prerelease
+        else ()
+    )
+    return (1, (major, minor, patch), is_release, pre_key, natural)
 
 
 def _first_file(candidates: Iterable[str | Path]) -> Path | None:
     for candidate in candidates:
         path = Path(candidate).expanduser()
+        if "*" in str(path):
+            pattern = "*".join(glob.escape(part) for part in str(path).split("*"))
+            matches = sorted(
+                (Path(match) for match in glob.glob(pattern)),
+                key=_glob_version_key,
+                reverse=True,
+            )
+            for match in matches:
+                if match.is_file():
+                    return match.resolve()
+            continue
         if path.is_file():
             return path.resolve()
     return None
@@ -102,13 +148,143 @@ def find_elegoo(search_path: str | None = None) -> Path:
     )
 
 
+def find_prusa(search_path: str | None = None) -> Path:
+    env = os.environ.get("PRUSA_SLICER_BIN", "").strip()
+    candidates: list[str | Path] = []
+    if env:
+        candidates.append(env)
+    # Prefer the console wrapper on Windows before the GUI executable.
+    for name in (
+        "prusa-slicer-console",
+        "prusa-slicer-console.exe",
+        "prusa-slicer",
+        "prusaslicer",
+        "prusa-slicer.exe",
+    ):
+        if which := shutil.which(name, path=search_path):
+            candidates.append(which)
+            break
+    candidates.extend(
+        [
+            "/Applications/PrusaSlicer.app/Contents/MacOS/PrusaSlicer",
+            "~/Applications/PrusaSlicer.app/Contents/MacOS/PrusaSlicer",
+            "/Applications/Original Prusa Drivers/PrusaSlicer.app/Contents/MacOS/PrusaSlicer",
+            "/var/lib/flatpak/exports/bin/com.prusa3d.PrusaSlicer",
+            "~/.local/share/flatpak/exports/bin/com.prusa3d.PrusaSlicer",
+            "/opt/homebrew/bin/prusa-slicer",
+            "/usr/local/bin/prusa-slicer",
+            "/usr/bin/prusa-slicer",
+            "~/Applications/PrusaSlicer*.AppImage",
+            "/opt/PrusaSlicer*/prusa-slicer",
+        ]
+    )
+    found = _first_file(candidates) or _first_file(prusa_locations())
+    if found:
+        return found
+    raise StudioError(
+        "PrusaSlicer CLI not found. Install PrusaSlicer or set PRUSA_SLICER_BIN."
+    )
+
+
 def find_slicer(slicer: str = "bambu", search_path: str | None = None) -> Path:
     """The CLI of `slicer` (a key of printers.SLICERS)."""
     if slicer == "elegoo":
         return find_elegoo(search_path)
+    if slicer == "prusa":
+        return find_prusa(search_path)
     if slicer == "bambu":
         return find_studio(search_path)
     raise StudioError(f"Unknown slicer {slicer!r}; print3d drives {', '.join(SLICERS)}.")
+
+
+_PRUSA_MAJOR_CACHE: dict[tuple[str, int], int | None] = {}
+_PRUSA_VERSION_RE = re.compile(
+    r"Prusa\s*Slicer[ \t-]+(?:version[ \t]+)?v?(\d+)\.\d+", re.IGNORECASE
+)
+
+
+def clear_prusa_version_cache() -> None:
+    """Reset the cached PrusaSlicer major-version lookups (primarily for tests)."""
+    _PRUSA_MAJOR_CACHE.clear()
+
+
+def _probe_prusa_help(binary_str: str) -> str:
+    # PrusaSlicer 2.x rejects `--version` while both 2.x and 3.x print the
+    # `PrusaSlicer-<ver>` banner on `--help`. Use temp files so helper children
+    # inheriting stdout/stderr cannot hold pipes open past exit.
+    with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
+        subprocess.run(
+            [binary_str, "--help"],
+            stdin=subprocess.DEVNULL,
+            stdout=stdout,
+            stderr=stderr,
+            timeout=5,
+            check=False,
+        )
+        stdout.seek(0)
+        stderr.seek(0)
+        return (
+            stdout.read(65536).decode("utf-8", errors="replace")
+            + "\n"
+            + stderr.read(65536).decode("utf-8", errors="replace")
+        )
+
+
+def prusa_major_version(binary: Path) -> int | None:
+    """Best-effort major version (2 or 3) for a PrusaSlicer binary, without failing."""
+    try:
+        st = binary.stat()
+    except OSError:
+        return None
+    key = (str(binary), st.st_mtime_ns)
+    if key in _PRUSA_MAJOR_CACHE:
+        return _PRUSA_MAJOR_CACHE[key]
+
+    system = platform.system()
+    if system in ("Windows", "Darwin"):
+        reader = windows_file_version if system == "Windows" else macos_bundle_version
+        try:
+            meta = reader(str(binary))
+        except (OSError, ValueError):
+            meta = None
+        if meta and (match := re.match(r"(\d+)\.", meta)):
+            major = int(match.group(1))
+            _PRUSA_MAJOR_CACHE[key] = major
+            return major
+
+    try:
+        output = _probe_prusa_help(str(binary))
+    except subprocess.TimeoutExpired:
+        # Do not cache transient timeouts permanently.
+        return None
+    except OSError:
+        _PRUSA_MAJOR_CACHE[key] = None
+        return None
+
+    match = _PRUSA_VERSION_RE.search(output)
+    major = int(match.group(1)) if match else None
+    _PRUSA_MAJOR_CACHE[key] = major
+    return major
+
+
+def select_prusa_config(config_or_dir: Path, binary: Path | None = None) -> Path:
+    """Pick the PrusaSlicer config format matching `binary` (.json for 3.x, .ini for 2.x)."""
+    if config_or_dir.is_dir():
+        json_path = config_or_dir / "config.json"
+        ini_path = config_or_dir / "config.ini"
+    elif config_or_dir.suffix.lower() in (".json", ".ini"):
+        json_path = config_or_dir.with_suffix(".json")
+        ini_path = config_or_dir.with_suffix(".ini")
+    else:
+        return config_or_dir
+    major = prusa_major_version(binary) if binary is not None else None
+    if major is not None and major < 3 and ini_path.is_file():
+        return ini_path
+    if json_path.is_file():
+        return json_path
+    if ini_path.is_file():
+        return ini_path
+    return config_or_dir
 
 
 def _common_prefix(studio: Path, request: SliceRequest) -> list[str]:
@@ -182,11 +358,49 @@ def assemble_list(objects: list[dict[str, Any]]) -> dict[str, Any]:
 def project_3mf_path(request: SliceRequest) -> Path:
     if request.output_project_3mf is not None:
         return request.output_project_3mf
-    return request.output_dir / (request.output_3mf.name.replace(".gcode.3mf", ".3mf"))
+    name = request.output_3mf.name
+    if name.endswith(".gcode.3mf"):
+        return request.output_dir / name.replace(".gcode.3mf", ".3mf")
+    if name.endswith(".gcode"):
+        return request.output_dir / (name[: -len(".gcode")] + ".3mf")
+    return request.output_dir / name
+
+
+def _prusa_models(request: SliceRequest, input_path: Path | None = None) -> list[str]:
+    if request.input_meshes:
+        return [str(path.resolve()) for path in request.input_meshes]
+    return [str((input_path or request.input_mesh).resolve())]
+
+
+def _prusa_prefix(studio: Path, request: SliceRequest, models: list[str]) -> list[str]:
+    config = select_prusa_config(request.prusa_config or request.machine, studio)
+    command = [
+        str(studio),
+        "--datadir",
+        str(request.datadir.resolve()),
+        "--load",
+        str(config.resolve()),
+    ]
+    # Without --merge, PrusaSlicer CLI slices each STL as a separate project
+    # and overwrites --output with the last file. With --merge (and without
+    # --dont-arrange), PrusaSlicer arranges all models side-by-side on one bed.
+    if request.merge or len(models) > 1:
+        command.append("--merge")
+    if request.dont_arrange or not request.arrange:
+        command.append("--dont-arrange")
+    if request.ensure_on_bed:
+        command.append("--ensure-on-bed")
+    return command
 
 
 def build_project_command(studio: Path, request: SliceRequest) -> list[str]:
-    """Export an unsliced Studio project. File > Open this in the Prepare tab."""
+    """Export an unsliced slicer project. File > Open this in the GUI."""
+    if request.slicer == "prusa":
+        models = _prusa_models(request)
+        command = _prusa_prefix(studio, request, models)
+        command.extend(["--export-3mf", "--output", str(project_3mf_path(request).resolve())])
+        command.extend(models)
+        return command
     command = _common_prefix(studio, request)
     command.extend(["--export-3mf", project_3mf_path(request).name])
     command.extend(_models(request))
@@ -194,6 +408,12 @@ def build_project_command(studio: Path, request: SliceRequest) -> list[str]:
 
 
 def build_slice_command(studio: Path, request: SliceRequest, *, input_path: Path | None = None) -> list[str]:
+    if request.slicer == "prusa":
+        models = _prusa_models(request, input_path)
+        command = _prusa_prefix(studio, request, models)
+        command.extend(["--export-gcode", "--output", str(request.output_3mf.resolve())])
+        command.extend(models)
+        return command
     command = _common_prefix(studio, request)
     command.extend(
         [
@@ -207,8 +427,8 @@ def build_slice_command(studio: Path, request: SliceRequest, *, input_path: Path
     return command
 
 
-def _request_dict(request: SliceRequest) -> dict[str, Any]:
-    return {
+def _request_dict(request: SliceRequest, *, studio: Path | None = None) -> dict[str, Any]:
+    payload: dict[str, Any] = {
         "input_mesh": str(request.input_mesh),
         "output_3mf": str(request.output_3mf),
         "output_project_3mf": str(project_3mf_path(request)),
@@ -221,6 +441,12 @@ def _request_dict(request: SliceRequest) -> dict[str, Any]:
         "bed_type": request.bed_type,
         "assemble_list": str(request.assemble_list) if request.assemble_list else None,
     }
+    if request.slicer == "prusa":
+        selected = select_prusa_config(request.prusa_config or request.machine, studio)
+        payload["prusa_config"] = str(selected)
+        if request.input_meshes:
+            payload["input_meshes"] = [str(path) for path in request.input_meshes]
+    return payload
 
 
 def slice_plan(request: SliceRequest, *, studio: Path | None = None) -> dict[str, Any]:
@@ -232,18 +458,24 @@ def slice_plan(request: SliceRequest, *, studio: Path | None = None) -> dict[str
         try:
             binary = find_slicer(request.slicer)
         except StudioError:
-            binary = Path("elegoo-slicer" if request.slicer == "elegoo" else "bambu-studio")
+            placeholders = {"elegoo": "elegoo-slicer", "prusa": "prusa-slicer", "bambu": "bambu-studio"}
+            binary = Path(placeholders.get(request.slicer, "bambu-studio"))
     name = SLICERS[request.slicer]
+    note = (
+        f"Open the .3mf in {name} File > Open to inspect or adjust settings, or print the .gcode directly."
+        if request.slicer == "prusa"
+        else f"Open the .3mf (not .gcode.3mf) in {name} File > Open. "
+        ".gcode.3mf is a sliced print job and the Prepare tab reports no geometry."
+    )
     return {
         "dry_run": True,
         "studio": str(binary),
         "slicer": name,
         "project_command": build_project_command(binary, request),
         "command": build_slice_command(binary, request),
-        "request": _request_dict(request),
+        "request": _request_dict(request, studio=binary),
         "open_in_studio": str(project_3mf_path(request)),
-        "note": f"Open the .3mf (not .gcode.3mf) in {name} File > Open. "
-        ".gcode.3mf is a sliced print job and the Prepare tab reports no geometry.",
+        "note": note,
     }
 
 
@@ -276,15 +508,49 @@ def _publish(source: Path, destination: Path) -> None:
         pending.unlink(missing_ok=True)
 
 
-def _validate_archive(path: Path, label: str, *, sliced: bool = False) -> None:
+def _validate_prusa_3mf(path: Path) -> None:
+    with zipfile.ZipFile(path) as archive:
+        bad = archive.testzip()
+        if bad is not None:
+            raise ProjectError(f"{path} has a corrupt zip member: {bad}")
+        names = archive.namelist()
+        model_members = [
+            name for name in names if name == "3D/3dmodel.model" or name.startswith("3D/Objects/")
+        ]
+        if not model_members or not any(archive.getinfo(m).file_size > 0 for m in model_members):
+            raise ProjectError(f"{path} has no 3D model members")
+        config_members = [
+            name
+            for name in names
+            if name
+            in (
+                "Metadata/PrusaSlicer3_project.json",
+                "Metadata/Slic3r_PE.config",
+                "Metadata/Slic3r_PE_model.config",
+            )
+        ]
+        if not config_members or not any(archive.getinfo(m).file_size > 0 for m in config_members):
+            raise ProjectError(f"{path} has no PrusaSlicer project configuration metadata")
+
+
+def _validate_archive(
+    path: Path, label: str, *, sliced: bool = False, slicer: str = "bambu"
+) -> None:
     try:
+        if slicer == "prusa":
+            if sliced:
+                inspect_project(path)
+            else:
+                _validate_prusa_3mf(path)
+            return
         repair_bambu_3mf(path)
         if sliced:
             inspection = inspect_project(path)
             if any(plate["md5_ok"] is False for plate in inspection["plates"]):
                 raise StudioError("Slicer output has an invalid G-code checksum.")
     except (zipfile.BadZipFile, RepairError, ProjectError) as exc:
-        raise StudioError(f"Slicer {label} produced an invalid archive: {exc}") from exc
+        kind = "output" if slicer == "prusa" and sliced else "archive"
+        raise StudioError(f"Slicer {label} produced an invalid {kind}: {exc}") from exc
 
 
 def run_slice(
@@ -318,7 +584,7 @@ def run_slice(
         plan["executed_project_command"] = project_cmd
         project_result = _run(project_cmd, timeout_s)
         _require_file(exported_project, project_result, "project export")
-        _validate_archive(exported_project, "project export")
+        _validate_archive(exported_project, "project export", slicer=request.slicer)
 
         # Slice the STL, not the project 3mf. --load-settings on 3mf input has
         # segfaulted Studio CLI (bambulab/BambuStudio#10402).
@@ -326,7 +592,7 @@ def run_slice(
         plan["executed_command"] = slice_cmd
         slice_result = _run(slice_cmd, timeout_s)
         _require_file(exported, slice_result, "slice")
-        _validate_archive(exported, "slice", sliced=True)
+        _validate_archive(exported, "slice", sliced=True, slicer=request.slicer)
 
         # Each file is replaced atomically. The pair is not a filesystem
         # transaction; the pipeline marks publication failures as failed runs.

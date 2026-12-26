@@ -46,3 +46,15 @@ def elegoo_locations() -> Iterator[Path]:
     local = os.environ.get("LOCALAPPDATA", "").strip()
     if local:
         yield Path(local) / "Programs" / "ElegooSlicer" / "elegoo-slicer.exe"
+
+
+def prusa_locations() -> Iterator[Path]:
+    if sys.platform != "win32":
+        return
+    for root in program_files_dirs():
+        yield root / "Prusa3D" / "PrusaSlicer" / "prusa-slicer-console.exe"
+        yield root / "Prusa3D" / "PrusaSlicer" / "prusa-slicer.exe"
+    local = os.environ.get("LOCALAPPDATA", "").strip()
+    if local:
+        yield Path(local) / "Programs" / "Prusa3D" / "PrusaSlicer" / "prusa-slicer-console.exe"
+        yield Path(local) / "Programs" / "Prusa3D" / "PrusaSlicer" / "prusa-slicer.exe"

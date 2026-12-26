@@ -19,11 +19,11 @@ from typing import Any
 from print3d.blender import BlenderError, run_model_script, scaffold_script
 from print3d.brief import PrintBrief, parse_brief
 from print3d.dfm import check_mesh, require_printable
-from print3d.filaments import DEFAULT_COLOUR, colour_advice, colour_hex, job_filaments
+from print3d.filaments import DEFAULT_COLOUR, colour_advice, colour_hex, job_filaments, prusa_coloured_config
 from print3d.fits import fit_advice, load_fits
 from print3d.likeness import check_likeness, likeness_advice
 from print3d.paths import default_jobs_dir, default_profiles_dir
-from print3d.printers import Printer, read_printer
+from print3d.printers import Printer, profiles_present, read_printer
 from print3d.printability import (
     Advice,
     advise,
@@ -134,12 +134,11 @@ def _run_job(
     execute: bool,
     profiles: Path,
 ) -> dict[str, Any]:
-    for required in ("machine.json", "process.json", "filament.json"):
-        if not (profiles / required).is_file():
-            raise PipelineError(
-                f"Pinned profile missing: {profiles / required}. "
-                f"Run: python -m print3d flatten --printer {profiles.name}"
-            )
+    if not profiles_present(profiles):
+        raise PipelineError(
+            f"Pinned profile missing in {profiles}. "
+            f"Run: python -m print3d flatten --printer {profiles.name}"
+        )
     printer = read_printer(profiles)
     report["printer"] = printer.as_dict()
 
@@ -191,25 +190,46 @@ def _run_job(
         report["likeness"] = likeness
     likeness_notes = likeness_advice(likeness)
 
-    request = SliceRequest(
-        input_mesh=mesh_path,
-        output_3mf=job_dir / "slice" / f"{brief.slug}.gcode.3mf",
-        output_project_3mf=job_dir / "slice" / f"{brief.slug}.3mf",
-        machine=profiles / "machine.json",
-        process=profiles / "process.json",
-        filaments=(
-            tuple(job_filaments(profiles / "filament.json", [brief.color_name], job_dir / "filaments"))
+    if printer.slicer == "prusa":
+        prusa_cfg = (
+            prusa_coloured_config(profiles, [brief.color_name], job_dir / "filaments")
             if brief.color_name
-            else (profiles / "filament.json",)
-        ),
-        datadir=job_dir / "studio-datadir",
-        output_dir=job_dir / "slice",
-        bed_type=printer.bed_type,
-        slicer=printer.slicer,
-        # Auto-orient would silently rotate the part and invalidate every
-        # overhang note below. Orientation is the model script's business.
-        orient=False,
-    )
+            else (profiles / "config.json" if (profiles / "config.json").is_file() else profiles / "config.ini")
+        )
+        request = SliceRequest(
+            input_mesh=mesh_path,
+            output_3mf=job_dir / "slice" / f"{brief.slug}.gcode",
+            output_project_3mf=job_dir / "slice" / f"{brief.slug}.3mf",
+            machine=prusa_cfg,
+            process=prusa_cfg,
+            filaments=(prusa_cfg,),
+            datadir=job_dir / "studio-datadir",
+            output_dir=job_dir / "slice",
+            bed_type=printer.bed_type,
+            slicer="prusa",
+            orient=False,
+            prusa_config=prusa_cfg,
+        )
+    else:
+        request = SliceRequest(
+            input_mesh=mesh_path,
+            output_3mf=job_dir / "slice" / f"{brief.slug}.gcode.3mf",
+            output_project_3mf=job_dir / "slice" / f"{brief.slug}.3mf",
+            machine=profiles / "machine.json",
+            process=profiles / "process.json",
+            filaments=(
+                tuple(job_filaments(profiles / "filament.json", [brief.color_name], job_dir / "filaments"))
+                if brief.color_name
+                else (profiles / "filament.json",)
+            ),
+            datadir=job_dir / "studio-datadir",
+            output_dir=job_dir / "slice",
+            bed_type=printer.bed_type,
+            slicer=printer.slicer,
+            # Auto-orient would silently rotate the part and invalidate every
+            # overhang note below. Orientation is the model script's business.
+            orient=False,
+        )
     report["slice_plan"] = slice_plan(request)
 
     if not execute:
@@ -296,7 +316,10 @@ def _run_parts(
         if key not in colours:
             colours.append(key)
         part["filament"] = colours.index(key) + 1
-    filaments = job_filaments(profiles / "filament.json", colours, job_dir / "filaments")
+    if printer.slicer != "prusa":
+        filaments = job_filaments(profiles / "filament.json", colours, job_dir / "filaments")
+    else:
+        filaments = []
     report["filaments"] = [
         {"filament": i, "color": c, "hex": colour_hex(c)} for i, c in enumerate(colours, start=1)
     ]
@@ -348,6 +371,11 @@ def _run_parts(
 
     slice_dir = job_dir / "slice"
     slice_dir.mkdir(parents=True, exist_ok=True)
+    if printer.slicer == "prusa":
+        return _run_prusa_parts(
+            brief, job_dir, profiles, slice_dir, printer, model, parts, metrics,
+            likeness, notes, report, execute,
+        )
     assemble = slice_dir / "assemble.json"
     assemble.write_text(
         json.dumps(
@@ -451,6 +479,201 @@ def _run_parts(
                 if severity == "error"
                 else f"Open the .3mf in {printer.slicer_name} (set up for the {printer.name}), check each plate, "
                 "and print from there."
+            ),
+        }
+    )
+    viewer = build_viewer(job_dir, report)
+    report["viewer"] = str(viewer) if viewer else None
+    _append_history(
+        job_dir,
+        {
+            "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "printer": printer.key,
+            "severity": severity,
+            "size_mm": [round(v, 2) for v in model["size_mm"]],
+            "parts": {name: part["color"] for name, part in parts.items()},
+            "estimated_minutes": report["slice_metrics"]["estimated_minutes"],
+            "filament_g": report["slice_metrics"]["filament_g"],
+            "codes": [n.code for n in notes],
+            "fits": {f"{f['a']}/{f['b']}": f["clearance_mm"] for f in model["fits"]},
+            "likeness": {r["view"]: r["iou"] for r in likeness},
+        },
+    )
+    return report
+
+
+def _run_prusa_parts(
+    brief: PrintBrief,
+    job_dir: Path,
+    profiles: Path,
+    slice_dir: Path,
+    printer: Printer,
+    model: dict[str, Any],
+    parts: dict[str, dict[str, Any]],
+    metrics: dict[str, dict[str, Any]],
+    likeness: list[dict[str, Any]],
+    notes: list[Advice],
+    report: dict[str, Any],
+    execute: bool,
+) -> dict[str, Any]:
+    """Slice multi-part (and optionally multi-plate) jobs with PrusaSlicer."""
+    for part in parts.values():
+        if part.get("settings"):
+            notes.append(
+                Advice(
+                    "settings",
+                    "note",
+                    f"Per-part settings on {part['name']} ({', '.join(part['settings'])}) are not "
+                    f"applied automatically by {printer.slicer_name} CLI.",
+                    f"Apply those per-object settings in {printer.slicer_name} after opening the .3mf.",
+                    part=part["name"],
+                )
+            )
+    for obj in model["objects"]:
+        if len(obj["parts"]) > 1:
+            group_colours = {parts[name]["color"].strip().lower() for name in obj["parts"]}
+            if len(group_colours) > 1:
+                notes.append(
+                    Advice(
+                        "colours",
+                        "note",
+                        f"Fused multi-colour group {obj['name']} is exported as a single solid for "
+                        f"{printer.slicer_name} CLI; per-subpart colour assignment is not encoded in the STL.",
+                        f"Assign colours/extruders per part or paint in {printer.slicer_name} after opening the .3mf.",
+                        part=obj["name"],
+                    )
+                )
+
+    plate_numbers = sorted({obj["plate"] for obj in model["objects"]})
+    multi_plate = len(plate_numbers) > 1
+    requests: list[tuple[int, list[dict[str, Any]], list[int], SliceRequest]] = []
+    for plate_num in plate_numbers:
+        plate_objs = [obj for obj in model["objects"] if obj["plate"] == plate_num]
+        plate_colours: list[str] = []
+        plate_filament_ids: list[int] = []
+        for obj in plate_objs:
+            for name in obj["parts"]:
+                colour = parts[name]["color"].strip().lower()
+                if colour not in plate_colours:
+                    plate_colours.append(colour)
+                fid = parts[name]["filament"]
+                if fid not in plate_filament_ids:
+                    plate_filament_ids.append(fid)
+        plate_cfg = prusa_coloured_config(profiles, plate_colours, job_dir / "filaments")
+        meshes = tuple(Path(obj["stl"]) for obj in plate_objs)
+        stem = f"{brief.slug}_plate_{plate_num}" if multi_plate else brief.slug
+        requests.append(
+            (
+                plate_num,
+                plate_objs,
+                plate_filament_ids,
+                SliceRequest(
+                    input_mesh=meshes[0],
+                    input_meshes=meshes,
+                    merge=len(meshes) > 1,
+                    output_3mf=slice_dir / f"{stem}.gcode",
+                    output_project_3mf=slice_dir / f"{stem}.3mf",
+                    machine=plate_cfg,
+                    process=plate_cfg,
+                    filaments=(plate_cfg,),
+                    datadir=job_dir / "studio-datadir",
+                    output_dir=slice_dir,
+                    bed_type=printer.bed_type,
+                    slicer="prusa",
+                    orient=False,
+                    prusa_config=plate_cfg,
+                ),
+            )
+        )
+
+    plans = [slice_plan(req) for _, _, _, req in requests]
+    report["slice_plan"] = plans[0]
+    if multi_plate:
+        report["slice_plans"] = plans
+
+    if not execute:
+        notes = with_clean(notes)
+        report.update(status="dry_run", advice=[n.as_dict() for n in notes], severity=worst_severity(notes))
+        return report
+
+    plates: list[dict[str, Any]] = []
+    inspected_plates: list[dict[str, Any]] = []
+    used: dict[int, float] = {}
+    mixed_filaments: set[int] = set()
+    first_result: dict[str, Any] | None = None
+    for plate_num, plate_objs, plate_filament_ids, req in requests:
+        slice_result = run_slice(req)
+        if first_result is None:
+            first_result = slice_result
+        project = Path(slice_result["output_3mf"])
+        inspection = inspect_project(project)
+        plate_info = dict(inspection["plates"][0])
+        plate_info["index"] = plate_num
+        inspected_plates.append(plate_info)
+
+        metrics_ = analyze_slice(project, 1)
+        on_plate = [metrics[obj["name"]] for obj in plate_objs]
+        notes.extend(slice_advice(metrics_, any(corroborates_layer_jump(m) for m in on_plate)))
+        png = extract_plate_png(project, slice_dir / f"{brief.slug}_plate_{plate_num}.png", plate=1)
+        if len(plate_filament_ids) == 1 and metrics_.get("filament_g") is not None:
+            fid = plate_filament_ids[0]
+            used[fid] = round(used.get(fid, 0.0) + float(metrics_["filament_g"]), 2)
+        elif len(plate_filament_ids) > 1:
+            mixed_filaments.update(plate_filament_ids)
+        plates.append(
+            {
+                "plate": plate_num,
+                "objects": [obj["name"] for obj in plate_objs],
+                "png": str(png) if png else None,
+                "project_3mf": slice_result.get("output_project_3mf"),
+                "gcode": slice_result["output_3mf"],
+                **{k: v for k, v in metrics_.items() if k not in ("layers", "plate")},
+            }
+        )
+
+    for filament in report["filaments"]:
+        fid = filament["filament"]
+        filament["used_g"] = None if fid in mixed_filaments else used.get(fid)
+
+    notes = with_clean(notes)
+    severity = worst_severity(notes)
+    minutes = [p["estimated_minutes"] for p in plates if p["estimated_minutes"] is not None]
+    grams = [p["filament_g"] for p in plates if p["filament_g"] is not None]
+    total_grams = round(sum(grams), 2) if grams else None
+    plate_3mfs = [p["project_3mf"] for p in plates if p.get("project_3mf")]
+
+    assert first_result is not None
+    report.update(
+        {
+            "status": "needs_work" if severity == "error" else "ready_for_review",
+            "slice_result": {
+                "returncode": first_result["returncode"],
+                "output_3mf": first_result["output_3mf"],
+                "output_project_3mf": first_result.get("output_project_3mf"),
+                "output_size_bytes": first_result["output_size_bytes"],
+            },
+            "inspection": {"plates": inspected_plates, "path": first_result["output_3mf"]},
+            "plates": plates,
+            "plate_png": plates[0]["png"] if plates else None,
+            "slice_metrics": {
+                "estimated_minutes": round(sum(minutes), 1) if minutes else None,
+                "filament_g": total_grams,
+                "plates": len(plates),
+            },
+            "advice": [n.as_dict() for n in notes],
+            "severity": severity,
+            "open_in_studio": first_result.get("output_project_3mf"),
+            **({"open_in_studio_plates": plate_3mfs} if multi_plate else {}),
+            "next_step": (
+                "Fix the errors in the model script and run again."
+                if severity == "error"
+                else (
+                    f"Open each plate's .3mf in {printer.slicer_name} (set up for the {printer.name}), "
+                    "check each plate, and print from there."
+                    if multi_plate
+                    else f"Open the .3mf in {printer.slicer_name} (set up for the {printer.name}), "
+                    "check the plate, and print from there."
+                )
             ),
         }
     )

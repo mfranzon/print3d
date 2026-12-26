@@ -22,8 +22,8 @@ SYSTEM = platform.system()
 def discover_dependencies() -> dict[str, dict[str, Any]]:
     """Shared lookup for status and doctor; never start an application.
 
-    `studio` is the slicer of the printer print3d slices for: Bambu Studio or
-    ElegooSlicer.
+    `studio` is the slicer of the printer print3d slices for: Bambu Studio,
+    ElegooSlicer, or PrusaSlicer.
     """
     slicer = printer_info().slicer
     checks = {}
@@ -84,7 +84,7 @@ def dependency_status() -> dict[str, Any]:
                 check.update(status="unavailable", ready=False)
             continue
         version = re.search(
-            r"(?:Blender|Bambu\s*Studio|BambuStudio|Elegoo\s*Slicer)[ \t-]+(?:version[ \t]+)?v?(\d+(?:\.\d+)+)",
+            r"(?:Blender|Bambu\s*Studio|BambuStudio|Elegoo\s*Slicer|Prusa\s*Slicer)[ \t-]+(?:version[ \t]+)?v?(\d+(?:\.\d+)+(?:-[A-Za-z0-9]+(?:\.[A-Za-z0-9]+)*)?)",
             result.stdout + "\n" + result.stderr, re.IGNORECASE,
         )
         check.update(

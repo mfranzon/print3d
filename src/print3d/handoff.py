@@ -102,10 +102,19 @@ def _section(title: str, body: str) -> str:
 
 def _files(report: dict[str, Any], parts: list[dict[str, Any]], job_dir: Path, out: Path) -> list[str]:
     files: list[str] = []
-    project = report.get("open_in_studio")
-    if project and Path(project).is_file():
-        shutil.copy2(project, out / Path(project).name)
-        files.append(Path(project).name)
+    project_paths: list[str] = []
+    for candidate in (
+        report.get("open_in_studio"),
+        *(report.get("open_in_studio_plates") or ()),
+        *(p.get("project_3mf") for p in report.get("plates") or ()),
+    ):
+        if candidate and candidate not in project_paths:
+            project_paths.append(candidate)
+    for project in project_paths:
+        src = Path(project)
+        if src.is_file():
+            shutil.copy2(src, out / src.name)
+            files.append(src.name)
     viewer = job_dir / "view.html"
     if viewer.is_file():
         shutil.copy2(viewer, out / viewer.name)
@@ -264,6 +273,8 @@ def build_handoff(
     rate = f'<p class="sub">Material at {money(per_kg)} per kg.</p>' if cost is not None else ""
     skipped = f'<p class="sub">{_esc(render_note)}</p>' if render_note else ""
     stat_cards = "".join(f'<div class="stat"><b>{v}</b><span>{k}</span></div>' for k, v in stats)
+    project_3mfs = [f for f in files if f.endswith(".3mf")]
+    open_phrase = "Open each <code>.3mf</code>" if len(project_3mfs) > 1 else "Open the <code>.3mf</code>"
     file_list = "".join(f"<li><code>{_esc(f)}</code></li>" for f in files)
 
     sheet = f"""<!doctype html>
@@ -332,7 +343,7 @@ footer {{ margin-top:32px; color:var(--muted); font-size:12px; border-top:1px so
 {_section("Open notes", f"<ul>{notes}</ul>" if notes else "")}
 {_section("Plates", f'<div class="plates">{plate_cards}</div>')}
 {_section("Files", f"<ul>{file_list}</ul>")}
-<p class="sub">Open the <code>.3mf</code> in {_esc(printer.get("slicer_name", "Bambu Studio"))} to review and print. Each STL is one part in its print pose.</p>
+<p class="sub">{open_phrase} in {_esc(printer.get("slicer_name", "Bambu Studio"))} to review and print. Each STL is one part in its print pose.</p>
 <footer>Made with print3d. Nothing here was sent to a printer.</footer>
 </main></body></html>
 """

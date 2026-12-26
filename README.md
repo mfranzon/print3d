@@ -3,8 +3,9 @@
 A [Hermes Agent](https://github.com/NousResearch/hermes-agent) plugin that turns
 an idea, a photo of an object, or the shop listing of something you would
 otherwise buy into a sliced print project for a **Bambu Lab X2D, P2S, X1 Carbon or A1 (0.4 mm
-nozzle, via Bambu Studio)** or an **Elegoo Centauri Carbon or Centauri Carbon 2
-(0.4 mm nozzle, via ElegooSlicer)**. One part or several, in one colour or two,
+nozzle, via Bambu Studio)**, an **Elegoo Centauri Carbon or Centauri Carbon 2
+(0.4 mm nozzle, via ElegooSlicer)**, or a **Prusa CORE One / One+ / One+ (Gen2),
+MK4S or MINI+ (0.4 mm nozzle, via PrusaSlicer)**. One part or several, in one colour or two,
 with fits measured against your own printer, a 3D view to turn the result around
 in, and a print sheet to hand on. It also works with Claude Code, Codex, Cursor
 and Gemini CLI.
@@ -32,6 +33,7 @@ Nothing here talks to the printer.
 ## Install in Hermes
 
 You need [Blender](https://www.blender.org/download/) 4.2+,
+[PrusaSlicer](https://www.prusa3d.com/page/prusaslicer_424/),
 [ElegooSlicer](https://www.elegoo.com/pages/elegoo-slicer) or
 [Bambu Studio](https://bambulab.com/en/download/studio) and
 [uv](https://docs.astral.sh/uv/) on the same machine as Hermes. Then:
@@ -56,16 +58,19 @@ itself, so there is no Hermes config to edit.
 Start a new session afterwards. `hermes plugins update print3d` updates both;
 `hermes plugins remove print3d` removes both.
 
-Explicit `BLENDER_BIN`, `ELEGOO_SLICER_BIN` and `BAMBU_STUDIO_BIN` paths take
+Explicit `BLENDER_BIN`, `PRUSA_SLICER_BIN`, `ELEGOO_SLICER_BIN` and `BAMBU_STUDIO_BIN` paths take
 precedence, followed by executables on `PATH`. On macOS, Blender and the
-slicers are also found in `/Applications`. On Windows, print3d checks the
+slicers are also found in `/Applications`. On Linux, PrusaSlicer is also found
+via Flatpak (`com.prusa3d.PrusaSlicer`) and `~/Applications/PrusaSlicer*.AppImage`.
+On Windows, print3d checks the
 Program Files directories for `Blender Foundation/Blender <version>/blender.exe`,
+`Prusa3D/PrusaSlicer/prusa-slicer-console.exe`,
 `ElegooSlicer/elegoo-slicer.exe` and `Bambu Studio/bambu-studio.exe`, preferring
 newer Blender version folders within each directory. Custom and portable
 installations can use the environment variables above. Jobs go to
 `~/print3d/jobs`, or `$PRINT3D_JOBS`. You only need the slicer of the printer
 you [choose](#your-printer): Bambu Studio for the Bambu Lab printers,
-ElegooSlicer for the Centauri Carbons.
+ElegooSlicer for the Centauri Carbons, PrusaSlicer for the Prusa printers.
 
 Hermes looks for Blender 4.2+ before it installs the plugin, and refuses the
 install when there is none. It checks the usual places: `/Applications` and
@@ -105,9 +110,11 @@ one self-contained file; three.js loads from a CDN, so it needs a connection the
 first time.
 
 When the job is green, Hermes reports time, grams and layers and gives you the
-project file, `jobs/<slug>/slice/<slug>.3mf`. Open that one in Studio: the
-`.gcode.3mf` beside it is the sliced job and won't open in the Prepare tab. Ask
-for a hand-off and you also get a [print sheet](#hand-it-off).
+project file, `jobs/<slug>/slice/<slug>.3mf`. Open that one in your slicer:
+beside it sits the sliced output (`.gcode.3mf` for Bambu Studio / ElegooSlicer,
+which won't open in the Prepare tab, or `.gcode` for PrusaSlicer; multi-plate
+PrusaSlicer jobs write one `.3mf` and `.gcode` per plate). Ask for a hand-off
+and you also get a [print sheet](#hand-it-off).
 
 ## Your printer
 
@@ -121,9 +128,13 @@ print3d slices for the X2D unless you choose another printer it has presets for:
 | Bambu Lab A1 | `a1-0.4` | one, 0.4 mm | 256 × 256 × 256 mm |
 | Elegoo Centauri Carbon | `elegoo-cc-0.4` | one, 0.4 mm | 256 × 256 × 256 mm |
 | Elegoo Centauri Carbon 2 | `elegoo-cc2-0.4` | one, 0.4 mm | 256 × 256 × 256 mm |
+| Prusa CORE One / One+ / One+ (Gen2) | `prusa-core-one-0.4` | one, 0.4 mm HF | 250 × 220 × 270 mm |
+| Original Prusa MK4S | `prusa-mk4s-0.4` | one, 0.4 mm HF | 250 × 210 × 220 mm |
+| Original Prusa MINI / MINI+ | `prusa-mini-0.4` | one, 0.4 mm | 180 × 180 × 180 mm |
 
 The Bambu Lab printers slice in Bambu Studio, the Centauri Carbons in
-ElegooSlicer; print3d runs the one that reads the chosen printer's presets.
+ElegooSlicer, and the Prusa printers in PrusaSlicer (2.x and 3.0 beta);
+print3d runs the one that reads the chosen printer's presets.
 
 ```bash
 print3d printer p2s-0.4      # saved in ~/print3d/printer.json
@@ -220,17 +231,17 @@ fill in and run again.
 | `model script.py out.stl` | Run a Blender script to an STL |
 | `slice model.stl` | Check and slice an existing mesh |
 | `check model.stl` | Structural mesh and printability checks |
-| `inspect job.gcode.3mf` | Time, filament and layers of a sliced job |
+| `inspect job.gcode.3mf` | Time, filament and layers of a sliced `.gcode.3mf` or `.gcode` |
 | `grid photo.jpg` | Pixel coordinates over a photo, or a zoomed `--crop` |
 | `measure <slug> ...` | Record scale (or `rectify` an angled face), dimensions, outlines, unknowns and the shop `listing` in `spec.json` |
 | `meet edge edge` | The corner where two edges cross, when it is hidden |
 | `likeness <slug>` | Compare the mesh with the photographed outlines |
 | `coupon` | Slice the fit coupon that calibrates your printer's clearances |
 | `fit show` / `fit set` | The clearance per fit that scripts get as `params["fit"]`, and recording yours |
-| `plan model.stl out.gcode.3mf` | Show the Studio command without running it |
+| `plan model.stl out.gcode.3mf` | Show the slicer command without running it (`.gcode` for PrusaSlicer) |
 | `status` | Where Blender and the printer's slicer were found, and the printer |
 | `doctor` | Probe Blender and the printer's slicer before writing a model; report paths, availability and versions |
-| `printer [<key>]` | Show the printer print3d slices for, or choose another (`x2d-0.4`, `p2s-0.4`, `x1c-0.4`, `a1-0.4`, `elegoo-cc-0.4`, `elegoo-cc2-0.4`) |
+| `printer [<key>]` | Show the printer print3d slices for, or choose another (`x2d-0.4`, `p2s-0.4`, `x1c-0.4`, `a1-0.4`, `elegoo-cc-0.4`, `elegoo-cc2-0.4`, `prusa-core-one-0.4`, `prusa-mk4s-0.4`, `prusa-mini-0.4`) |
 | `flatten [--printer <key>]` | Rebuild a printer's presets in `src/print3d/profiles/<key>/` from its slicer's |
 | `setup` | Register print3d with your agents |
 | `mcp` | Run the MCP server on stdio (agents launch this) |

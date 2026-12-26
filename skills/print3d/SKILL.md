@@ -1,6 +1,6 @@
 ---
 name: print3d
-description: Model a part in Blender from an idea, a photo of an object, or the shop listing of something you would otherwise buy, slice it for the user's Bambu Lab X2D, P2S, X1 Carbon or A1, or an Elegoo Centauri Carbon or Carbon 2, and iterate until it prints clean and matches the photo.
+description: Model a part in Blender from an idea, a photo of an object, or the shop listing of something you would otherwise buy, slice it for the user's Bambu Lab X2D, P2S, X1 Carbon or A1, an Elegoo Centauri Carbon or Carbon 2, or a Prusa CORE One, MK4S or MINI+, and iterate until it prints clean and matches the photo.
 argument-hint: "[what to make, a photo of the object, or a shop link]"
 disable-model-invocation: true
 ---
@@ -131,10 +131,12 @@ grams and time beside the listing's price. Then give the path:
 jobs/<slug>/slice/<slug>.3mf
 ```
 
-That is the project file. The `.gcode.3mf` beside it is a sliced job and
-Studio's Prepare tab rejects it as having no geometry. Tell the user to open the
-`.3mf`, check the preview, and print from Studio — and offer another iteration
-if the preview is not what they wanted.
+That is the project file. Beside it sits the sliced output (`.gcode.3mf` for
+Bambu Studio and ElegooSlicer, which Studio's Prepare tab rejects as having no
+geometry; `.gcode` for PrusaSlicer, or one `.3mf` + `.gcode` per plate on
+multi-plate PrusaSlicer jobs). Tell the user to open the `.3mf`, check the
+preview, and print from their slicer — and offer another iteration if the
+preview is not what they wanted.
 
 ## Done when
 
@@ -160,7 +162,13 @@ The Elegoo Centauri Carbon (`elegoo-cc-0.4`) and Centauri Carbon 2
 (`elegoo-cc2-0.4`) are one-nozzle printers like the P2S, X1C and A1, sliced in ElegooSlicer
 with Elegoo PLA; each colour after the first is a filament change.
 
-All: 0.20 mm layers, textured PEI plate, PLA (Bambu PLA Basic on the Bambu Lab
-printers). **The pinned
-processes have supports off** — that is why an overhang note is a real defect
-and not a setting to flip.
+The Prusa CORE One / One+ / One+ (Gen2) (`prusa-core-one-0.4`, 250 × 220 × 270 mm),
+Original Prusa MK4S (`prusa-mk4s-0.4`, 250 × 210 × 220 mm) and Original Prusa MINI / MINI+
+(`prusa-mini-0.4`, 180 × 180 × 180 mm) are one-nozzle printers sliced in PrusaSlicer
+with Prusament PLA; each colour after the first is a filament change.
+
+All: 0.20 mm layers and PLA (Bambu PLA Basic on Bambu Lab, Elegoo PLA on
+Elegoo, Prusament PLA on Prusa), on textured PEI (Bambu Lab and Elegoo), satin
+steel sheet (Prusa CORE One and MK4S) or smooth PEI sheet (Prusa MINI+). **The
+pinned processes have supports off** — that is why an overhang note is a real
+defect and not a setting to flip.

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "print3d"
 version = "0.2.0"
-description = "Idea to a reviewable Bambu Studio project for a Bambu Lab X2D, P2S, X1 Carbon or A1"
+description = "Idea to a reviewable slicer project for Bambu Lab, Elegoo and Prusa printers"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = ["Pillow>=10.1,<14", "mcp>=2.0,<3"]
@@ -30,7 +30,7 @@ print3d = ["profiles/*/*", "coupons/*.py"]
 
 [tool.uv]
 # `uvx --from <checkout>` (the Hermes plugin's mcp.json) rebuilds when the code changes.
-cache-keys = [{ file = "pyproject.toml" }, { file = "src/**/*.py" }, { file = "skills/**/*.md" }, { file = "src/**/*.json" }, { git = { commit = true } }]
+cache-keys = [{ file = "pyproject.toml" }, { file = "src/**/*.py" }, { file = "skills/**/*.md" }, { file = "src/**/*.json" }, { file = "src/**/*.ini" }, { git = { commit = true } }]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -9,10 +9,12 @@ from __future__ import annotations
 import json
 import os
 import re
+import subprocess
+import tempfile
 from pathlib import Path
 from typing import Any, Iterable, Literal
 
-from print3d.printers import DEFAULT_BED_TYPE, DEFAULT_PRINTER, PRESETS
+from print3d.printers import DEFAULT_BED_TYPE, DEFAULT_PRINTER, PRESETS, Presets
 
 ProfileKind = Literal["machine", "process", "filament"]
 META_SKIP = {"inherits", "include", "instantiation", "setting_id", "is_custom_defined"}
@@ -320,6 +322,191 @@ def flatten_presets(
 flatten_x2d = flatten_presets
 
 
+_PRUSA_SEMICOLON_STRING_KEYS = {
+    "filament_colour",
+    "extruder_colour",
+    "filament_type",
+    "filament_ramming_parameters",
+    "filament_settings_id",
+}
+_PRUSA_SCALAR_STRING_KEYS = {"filament_vendor"}
+_PRUSA_PRINT_ONLY_KEYS = {"travel_max_lift", "travel_ramping_lift", "travel_slope"}
+
+
+def _ini_scalar(value: Any) -> str:
+    if value is None:
+        return "nil"
+    if isinstance(value, bool):
+        return "1" if value else "0"
+    if isinstance(value, dict) and "value" in value and "is_percent" in value:
+        num = value["value"]
+        rendered = f"{num:g}" if isinstance(num, float) else str(num)
+        return f"{rendered}%" if value["is_percent"] else rendered
+    if isinstance(value, float):
+        return f"{value:g}"
+    if isinstance(value, str):
+        return value.replace("\\", "\\\\").replace("\n", "\\n")
+    return str(value)
+
+
+def _ini_quote_item(item: str, sep: str) -> str:
+    escaped = _ini_scalar(item).replace('"', '\\"')
+    if " " in item or sep in item or '"' in item or "\n" in item:
+        return f'"{escaped}"'
+    return escaped
+
+
+def _prusa_json_to_ini(data: dict[str, Any], presets: Presets) -> str:
+    """Render a PrusaSlicer 3.x JSON config as a PrusaSlicer 2.x INI config."""
+    preset = data.get("preset") or {}
+    hw = preset.get("hw_config") or {}
+    cfg = data.get("configuration") or {}
+    merged: dict[str, Any] = {}
+    for section in ("print_settings", "printer_settings", "filament_settings", "project_settings"):
+        block = cfg.get(section)
+        if not isinstance(block, dict):
+            continue
+        for key, value in block.items():
+            # In PrusaSlicer 3.x JSON, filament_settings carries per-filament
+            # travel_* override arrays; do not overwrite print_settings scalars
+            # with those arrays in a 2.x INI.
+            if section == "filament_settings" and key in _PRUSA_PRINT_ONLY_KEYS and key in merged:
+                continue
+            merged[key] = value
+
+    tools = hw.get("tools") or {}
+    tool_list = list(tools.values()) if isinstance(tools, dict) else []
+    if tool_list:
+        if "nozzle_diameter" not in merged:
+            merged["nozzle_diameter"] = [
+                (tool.get("features") or {}).get("nozzle_diameter", 0.4) for tool in tool_list
+            ]
+        if "nozzle_high_flow" not in merged:
+            merged["nozzle_high_flow"] = [
+                bool((tool.get("features") or {}).get("nozzle_high_flow", False)) for tool in tool_list
+            ]
+        if "nozzle_high_temp" not in merged:
+            merged["nozzle_high_temp"] = [
+                bool((tool.get("features") or {}).get("nozzle_high_temp", False)) for tool in tool_list
+            ]
+
+    # PrusaSlicer 2.x INI uses 0/1 for support_material and binary_gcode.
+    merged["binary_gcode"] = 0
+    merged["support_material"] = 0
+    merged["printer_settings_id"] = presets.machine
+    merged["print_settings_id"] = presets.process
+    merged["filament_settings_id"] = [presets.filament]
+
+    lines: list[str] = []
+    for key in sorted(merged):
+        value = merged[key]
+        if key in ("bed_shape", "extruder_offset") and isinstance(value, list):
+            rendered = ",".join(f"{_ini_scalar(pt[0])}x{_ini_scalar(pt[1])}" for pt in value)
+        elif key in _PRUSA_SCALAR_STRING_KEYS and isinstance(value, list):
+            rendered = _ini_scalar(value[0]) if value else ""
+        elif isinstance(value, list):
+            if not value:
+                rendered = ""
+            elif all(isinstance(item, str) for item in value):
+                sep = (
+                    ";"
+                    if key in _PRUSA_SEMICOLON_STRING_KEYS
+                    or key.endswith("_gcode")
+                    or key.endswith("_notes")
+                    else ","
+                )
+                rendered = sep.join(_ini_quote_item(item, sep) for item in value)
+            else:
+                rendered = ",".join(_ini_scalar(item) for item in value)
+        else:
+            rendered = _ini_scalar(value)
+        lines.append(f"{key} = {rendered}")
+    return "\n".join(lines) + "\n"
+
+
+def flatten_prusa(
+    printer: str,
+    presets: Presets,
+    *,
+    output_dir: Path,
+    slicer_path: str | None = None,
+) -> dict[str, Any]:
+    """Export a PrusaSlicer printer preset pair (config.json + config.ini) via the CLI."""
+    from print3d.studio import StudioError, find_prusa, prusa_major_version
+
+    try:
+        binary = Path(slicer_path).expanduser().resolve() if slicer_path else find_prusa()
+    except StudioError as exc:
+        raise FlattenError(str(exc)) from exc
+    major = prusa_major_version(binary)
+    if major is not None and major < 3:
+        raise FlattenError(
+            f"`print3d flatten --printer {printer}` requires PrusaSlicer 3.x (--save JSON export); "
+            f"found PrusaSlicer {major}.x at {binary}."
+        )
+    output_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output_dir, prefix=".flatten-") as temporary:
+        staged = Path(temporary)
+        staged_json = staged / "config.json"
+        command = [
+            str(binary),
+            "--printer-profile",
+            presets.machine,
+            "--print-profile",
+            presets.process,
+            "--material-profile",
+            presets.filament,
+            "--save",
+            str(staged_json),
+        ]
+        result = subprocess.run(command, check=False, capture_output=True, text=True, timeout=60)
+        if result.returncode != 0 or not staged_json.is_file():
+            raise FlattenError(
+                f"PrusaSlicer failed to export presets for {printer!r} (exit {result.returncode}): "
+                f"{(result.stderr or result.stdout)[-1000:]}"
+            )
+        try:
+            data = load_json(staged_json)
+        except json.JSONDecodeError as exc:
+            raise FlattenError(
+                f"PrusaSlicer did not write a JSON config (PrusaSlicer 3.x is required): {exc}"
+            ) from exc
+        cfg = data.setdefault("configuration", {})
+        cfg.setdefault("printer_settings", {})["binary_gcode"] = False
+        cfg.setdefault("print_settings", {})["support_material"] = "none"
+        write_profile(staged_json, data)
+
+        staged_ini = staged / "config.ini"
+        staged_ini.write_text(_prusa_json_to_ini(data, presets), encoding="utf-8")
+
+        hw = (data.get("preset") or {}).get("hw_config") or {}
+        provenance = {
+            "slicer": "prusa",
+            "profiles_version": hw.get("repo_version"),
+            "machine": presets.machine,
+            "process": presets.process,
+            "filaments": [presets.filament],
+            "bed_type": presets.bed_type,
+            "print_keys": len(cfg.get("print_settings") or {}),
+            "printer_keys": len(cfg.get("printer_settings") or {}),
+            "filament_keys": len(cfg.get("filament_settings") or {}),
+        }
+        staged_prov = staged / "provenance.json"
+        staged_prov.write_text(json.dumps(provenance, indent=2) + "\n", encoding="utf-8")
+
+        config_json = output_dir / "config.json"
+        config_ini = output_dir / "config.ini"
+        staged_json.replace(config_json)
+        staged_ini.replace(config_ini)
+        staged_prov.replace(output_dir / "provenance.json")
+
+    return {
+        "config_json_path": str(config_json),
+        "config_ini_path": str(config_ini),
+        "provenance": provenance,
+    }
+
+
 def flatten_printer(
     printer: str,
     *,
@@ -333,6 +520,8 @@ def flatten_printer(
         raise FlattenError(
             f"print3d does not know the presets for {printer!r}. Known: {', '.join(sorted(PRESETS))}."
         )
+    if presets.slicer == "prusa":
+        return flatten_prusa(printer, presets, output_dir=output_dir, slicer_path=slicer_path)
     return flatten_presets(
         profiles_root=profiles_root,
         output_dir=output_dir,
