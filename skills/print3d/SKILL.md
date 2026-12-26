@@ -82,6 +82,11 @@ Replace the scaffold's body with the real part. The contract:
 the bpy recipes, the gotchas that cost an iteration, and the move each check
 asks for.
 
+**SolidCraft instead of Blender.** When the user asks for SolidCraft or passes
+a `.json` / `.sc` design: `print3d make "<prompt>" --engine solidcraft`
+scaffolds `model.json` and supports `--param NAME=EXPR` overrides without
+requiring Blender. Read `references/solidcraft.md` first.
+
 ## 4. Run the loop until it goes green
 
 ```bash
@@ -92,7 +97,7 @@ Models, DFM-checks, slices with the pinned presets of the chosen printer, and
 reports. The run is
 **red** when `severity` is `error` — exit code 1, `status: needs_work`.
 
-While red: read `advice`, apply the `fix` each note carries to `model.py`, run
+While red: read `advice`, apply the `fix` each note carries to the model script, run
 again. Each note is phrased as a change to the model, because that is where the
 fix lives. `jobs/<slug>/history.jsonl` accumulates what each iteration changed.
 

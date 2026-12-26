@@ -12,6 +12,7 @@ The loop stops at review. Nothing is ever sent to the printer from here.
 from __future__ import annotations
 
 import json
+import os
 import time
 from pathlib import Path
 from typing import Any
@@ -36,11 +37,21 @@ from print3d.printability import (
     worst_severity,
 )
 from print3d.project import extract_plate_png, inspect_project
+from print3d.solidcraft import (
+    DEFAULT_DESIGN as SOLIDCRAFT_DESIGN,
+    DEFAULT_SCRIPT as SOLIDCRAFT_SCRIPT,
+    SUFFIXES as SOLIDCRAFT_SUFFIXES,
+    SolidCraftError,
+    run_solidcraft_script,
+    scaffold_solidcraft,
+)
 from print3d.spec import load_spec, model_dims
 from print3d.studio import SliceRequest, assemble_list, find_slicer, run_slice, slice_plan
 from print3d.viewer import build_viewer
 
 MODEL_SCRIPT = "model.py"
+CAD_ENV = "PRINT3D_CAD"
+ENGINES = ("blender", "solidcraft")
 HISTORY = "history.jsonl"
 
 
@@ -60,23 +71,81 @@ def _model_params(brief: PrintBrief) -> dict[str, Any]:
     }
 
 
-def _resolve_script(brief: PrintBrief, job_dir: Path, script: Path | None) -> Path:
+def script_engine(script: Path) -> str:
+    return "solidcraft" if script.suffix.lower() in SOLIDCRAFT_SUFFIXES else "blender"
+
+
+def _default_engine() -> str:
+    env = os.environ.get(CAD_ENV, "").strip().lower()
+    if not env:
+        return "blender"
+    if env not in ENGINES:
+        raise PipelineError(f"${CAD_ENV} is {env!r}: use one of {', '.join(ENGINES)}.")
+    return env
+
+
+def _resolve_script(
+    brief: PrintBrief, job_dir: Path, script: Path | None, engine: str | None = None
+) -> Path:
+    if engine is not None and engine not in ENGINES:
+        raise PipelineError(f"engine {engine!r}: use one of {', '.join(ENGINES)}")
     if script is not None:
+        detected = script_engine(script)
+        if engine is not None and engine != detected:
+            raise PipelineError(f"{script.name} is a {detected} script, not {engine}.")
         resolved = script.expanduser().resolve()
         if not resolved.is_file():
             raise PipelineError(f"Model script does not exist: {resolved}")
         return resolved
-    in_job = job_dir / MODEL_SCRIPT
-    if in_job.is_file():
-        return in_job
+
+    in_blender = job_dir / MODEL_SCRIPT
+    in_solidcraft_json = job_dir / SOLIDCRAFT_SCRIPT
+    in_solidcraft_sc = job_dir / SOLIDCRAFT_DESIGN
+    solidcraft_candidates = [p for p in (in_solidcraft_json, in_solidcraft_sc) if p.is_file()]
+
+    if engine is None:
+        if in_blender.is_file() and solidcraft_candidates:
+            raise PipelineError(
+                f"{job_dir} has both {MODEL_SCRIPT} and {solidcraft_candidates[0].name}: "
+                f"say which with the engine option ({' or '.join(ENGINES)}), or move one away."
+            )
+        if len(solidcraft_candidates) > 1:
+            raise PipelineError(
+                f"{job_dir} has both {in_solidcraft_json.name} and {in_solidcraft_sc.name}: "
+                "pass --script to pick one, or move one away."
+            )
+        if solidcraft_candidates:
+            return solidcraft_candidates[0]
+        if in_blender.is_file():
+            return in_blender
+        engine = _default_engine()
+
+    if engine == "solidcraft":
+        if len(solidcraft_candidates) > 1:
+            raise PipelineError(
+                f"{job_dir} has both {in_solidcraft_json.name} and {in_solidcraft_sc.name}: "
+                "pass --script to pick one, or move one away."
+            )
+        if solidcraft_candidates:
+            return solidcraft_candidates[0]
+        size = brief.target_size_mm or (40.0, 40.0, 40.0)
+        scaffold_solidcraft(in_solidcraft_json, prompt=brief.prompt, slug=brief.slug, size=size)
+        raise PipelineError(
+            f"No model yet. A starter SolidCraft script is at {in_solidcraft_json} - edit the "
+            "parametric commands and run again, or pass --script/--mesh. "
+            "See the skill's references/solidcraft.md."
+        )
+
+    if in_blender.is_file():
+        return in_blender
     scaffold_script(
-        in_job,
+        in_blender,
         prompt=brief.prompt,
         slug=brief.slug,
         size=brief.target_size_mm or (40.0, 40.0, 40.0),
     )
     raise PipelineError(
-        f"No model yet. A starter script is at {in_job} - write the part in it "
+        f"No model yet. A starter script is at {in_blender} - write the part in it "
         "(bpy, 1 unit = 1 mm) and run again, or pass --script/--mesh. "
         "See examples/nameplate.py."
     )
@@ -99,6 +168,8 @@ def run_job(
     *,
     script: Path | None = None,
     mesh: Path | None = None,
+    engine: str | None = None,
+    param_overrides: dict[str, str] | None = None,
     color: str | None = None,
     execute: bool = True,
     jobs_dir: Path | None = None,
@@ -113,7 +184,14 @@ def run_job(
     _save_report(job_dir, report)
     try:
         result = _run_job(
-            brief, job_dir, report, script=script, mesh=mesh, execute=execute,
+            brief,
+            job_dir,
+            report,
+            script=script,
+            mesh=mesh,
+            engine=engine,
+            param_overrides=param_overrides,
+            execute=execute,
             profiles=profiles_dir or default_profiles_dir(),
         )
     except Exception as exc:
@@ -131,6 +209,8 @@ def _run_job(
     *,
     script: Path | None,
     mesh: Path | None,
+    engine: str | None,
+    param_overrides: dict[str, str] | None,
     execute: bool,
     profiles: Path,
 ) -> dict[str, Any]:
@@ -153,14 +233,22 @@ def _run_job(
 
     # 1-2. Model.
     if mesh is not None:
+        if engine is not None:
+            raise PipelineError("--engine cannot be used together with --mesh.")
+        if param_overrides:
+            raise PipelineError("--param overrides cannot be used together with --mesh.")
         mesh_path = mesh.expanduser().resolve()
         if not mesh_path.is_file():
             raise PipelineError(f"Mesh does not exist: {mesh_path}")
+        active_engine = None
     else:
-        model_script = _resolve_script(brief, job_dir, script)
+        model_script = _resolve_script(brief, job_dir, script, engine)
+        active_engine = script_engine(model_script)
+        if param_overrides and active_engine != "solidcraft":
+            raise PipelineError("--param overrides are only supported for the solidcraft engine.")
 
     # Keep scaffolding and dry runs usable without the slicer. For a real run,
-    # fail inside the report lifecycle before Blender can overwrite geometry.
+    # fail inside the report lifecycle before modelling can overwrite geometry.
     if execute:
         find_slicer(printer.slicer)
 
@@ -168,15 +256,20 @@ def _run_job(
         report["model"] = {"mesh": str(mesh_path), "source": "supplied"}
     else:
         mesh_path = job_dir / "mesh" / f"{brief.slug}.stl"
+        model_params = {**_model_params(brief), "dims": model_dims(spec), "fit": fits["clearance_mm"]}
         try:
-            report["model"] = run_model_script(
-                model_script,
-                mesh_path,
-                params={**_model_params(brief), "dims": model_dims(spec), "fit": fits["clearance_mm"]},
-            )
-        except BlenderError as exc:
+            if active_engine == "solidcraft":
+                report["model"] = run_solidcraft_script(
+                    model_script,
+                    mesh_path,
+                    params=model_params,
+                    param_overrides=param_overrides,
+                )
+            else:
+                report["model"] = run_model_script(model_script, mesh_path, params=model_params)
+        except (BlenderError, SolidCraftError) as exc:
             raise PipelineError(str(exc)) from exc
-        report["model"]["source"] = "blender"
+        report["model"]["source"] = active_engine
 
     if report["model"].get("parts"):
         return _run_parts(brief, job_dir, profiles, printer, spec, fits, mesh_path, report, execute)
@@ -342,7 +435,10 @@ def _run_parts(
     report["fits"] = model["fits"]
     report["fit_clearance_mm"] = fits["clearance_mm"]
     report["parts"] = [
-        {k: part[k] for k in ("name", "object", "plate", "color", "filament", "print_size_mm", "settings")}
+        {
+            **{k: part[k] for k in ("name", "object", "plate", "color", "filament", "print_size_mm", "settings")},
+            **({"body_name": part["body_name"]} if "body_name" in part else {}),
+        }
         for part in parts.values()
     ]
 

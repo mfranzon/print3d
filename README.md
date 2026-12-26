@@ -56,7 +56,7 @@ itself, so there is no Hermes config to edit.
 Start a new session afterwards. `hermes plugins update print3d` updates both;
 `hermes plugins remove print3d` removes both.
 
-Explicit `BLENDER_BIN`, `ELEGOO_SLICER_BIN` and `BAMBU_STUDIO_BIN` paths take
+Explicit `BLENDER_BIN`, `SOLIDCRAFT_CLI_BIN`, `ELEGOO_SLICER_BIN` and `BAMBU_STUDIO_BIN` paths take
 precedence, followed by executables on `PATH`. On macOS, Blender and the
 slicers are also found in `/Applications`. On Windows, print3d checks the
 Program Files directories for `Blender Foundation/Blender <version>/blender.exe`,
@@ -139,6 +139,26 @@ On the P2S, the X1 Carbon and the A1 every colour after the first is a filament
 change through the AMS, with a purge each time and a prime tower beside the part,
 so a multi-colour part takes more time and filament than on the X2D.
 
+## SolidCraft, an optional CAD engine
+
+Blender stays the default modelling engine. For parametric B-rep parts and
+multi-body assemblies you can opt in to [SolidCraft](https://solidcraft.dev)
+(`solidcraft-cli`) instead:
+
+```bash
+print3d make "a 40mm drawer knob" --engine solidcraft       # writes model.json
+print3d make "a 40mm drawer knob" --param "height=18 mm"    # override a parameter
+```
+
+A job with `model.json` or `model.sc` picks SolidCraft up automatically on
+later runs (or set `PRINT3D_CAD=solidcraft` as the default for new jobs).
+Install `solidcraft-cli` on `PATH` (`~/.local/bin/solidcraft-cli` is checked
+automatically) or set `SOLIDCRAFT_CLI_BIN`. SolidCraft models export per-body
+STLs, render headless PNG snapshots for `handoff`, and run the full downstream
+DFM, printability, viewer, and slicing pipeline without Blender installed.
+`doctor` reports `solidcraft` as an optional dependency when found (or when
+`SOLIDCRAFT_CLI_BIN` is set). See `skills/print3d/references/solidcraft.md`.
+
 ## What it runs and reaches
 
 - **Local programs:** Blender, to run the model scripts the agent writes and to
@@ -217,7 +237,7 @@ fill in and run again.
 | `make "<prompt>"` | Model, check and slice; writes `jobs/<slug>/` |
 | `view <slug>` | Rebuild `jobs/<slug>/view.html`, the part in 3D |
 | `handoff <slug>` | Print sheet, renders, the `.3mf` and an STL per part, in `jobs/<slug>/handoff/` |
-| `model script.py out.stl` | Run a Blender script to an STL |
+| `model script out.stl` | Run a Blender (`.py`) or SolidCraft (`.json`/`.sc`) script to an STL |
 | `slice model.stl` | Check and slice an existing mesh |
 | `check model.stl` | Structural mesh and printability checks |
 | `inspect job.gcode.3mf` | Time, filament and layers of a sliced job |
