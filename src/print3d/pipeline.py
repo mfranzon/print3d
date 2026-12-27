@@ -37,7 +37,7 @@ from print3d.printability import (
 )
 from print3d.project import extract_plate_png, inspect_project
 from print3d.sculta import SUFFIX as SCULTA_SUFFIX
-from print3d.sculta import ScultaError, run_sculta_script, scaffold_sculta
+from print3d.sculta import ScultaError, run_sculta_script, scaffold_sculta, size_advice
 from print3d.spec import load_spec, model_dims
 from print3d.studio import SliceRequest, assemble_list, find_slicer, run_slice, slice_plan
 from print3d.viewer import build_viewer
@@ -177,6 +177,8 @@ def _run_job(
 
     # 1-2. Model.
     if mesh is not None:
+        if engine is not None:
+            raise PipelineError("--mesh skips modelling, so it cannot be combined with --engine.")
         mesh_path = mesh.expanduser().resolve()
         if not mesh_path.is_file():
             raise PipelineError(f"Mesh does not exist: {mesh_path}")
@@ -215,7 +217,9 @@ def _run_job(
     likeness = check_likeness(mesh_path, spec, job_dir / "likeness")
     if likeness:
         report["likeness"] = likeness
-    likeness_notes = likeness_advice(likeness)
+    extra_notes = likeness_advice(likeness)
+    if report["model"]["source"] == "sculta":
+        extra_notes.append(size_advice(report["model"]["size_mm"]))
 
     request = SliceRequest(
         input_mesh=mesh_path,
@@ -240,7 +244,7 @@ def _run_job(
 
     if not execute:
         report["status"] = "dry_run"
-        notes = advise(mesh_metrics, extra=likeness_notes)
+        notes = advise(mesh_metrics, extra=extra_notes)
         report["advice"] = [note.as_dict() for note in notes]
         report["severity"] = worst_severity(notes)
         return report
@@ -251,7 +255,7 @@ def _run_job(
     inspection = inspect_project(project)
     png = extract_plate_png(project, job_dir / "slice" / f"{brief.slug}_plate.png")
     slice_metrics = analyze_slice(project)
-    notes = advise(mesh_metrics, slice_metrics, extra=likeness_notes)
+    notes = advise(mesh_metrics, slice_metrics, extra=extra_notes)
     severity = worst_severity(notes)
 
     report.update(

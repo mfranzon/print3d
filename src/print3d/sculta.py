@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from print3d.dfm import inspect_mesh, read_stl
+from print3d.printability import Advice
 
 SCULTA_ENV = "SCULTA_BIN"
 # Its geometry changes between releases, so only the version print3d was checked against runs.
@@ -152,6 +153,18 @@ def run_sculta_script(
         "recentre_offset_mm": offset,
         "warnings": [_script_lines(text, head) for text in result.get("warnings", [])],
     }
+
+
+def size_advice(size_mm: list[float]) -> Advice:
+    """On every run: the brief's size is too loose a guess to tell a wrong part from a right one."""
+    size = " x ".join(f"{v:.2f}" for v in size_mm)
+    return Advice(
+        "sculta_size", "warn",
+        f"Sculta made a part of {size} mm. Sculta {SCULTA_VERSION} can return a wrong size without an error, "
+        "and print3d cannot detect it.",
+        "Compare that size with the one you meant. If it is off and the script is right, model the part in Blender. "
+        "This note stays on every Sculta run.",
+    )
 
 
 def _result(stdout: str) -> dict[str, Any]:

@@ -151,6 +151,12 @@ def test_a_script_of_the_other_engine_is_refused(script, tmp_path):
         pipeline.run_job("test cube", script=script, engine="blender", jobs_dir=tmp_path / "jobs")
 
 
+def test_an_engine_with_a_mesh_is_refused(tmp_path):
+    mesh = write_cube_stl(tmp_path / "cube.stl") or tmp_path / "cube.stl"
+    with pytest.raises(pipeline.PipelineError, match="--engine"):
+        pipeline.run_job("test cube", mesh=mesh, engine="sculta", execute=False, jobs_dir=tmp_path / "jobs")
+
+
 def test_make_runs_the_jobs_sculta_script(fake, tmp_path, monkeypatch):
     monkeypatch.setattr(pipeline, "run_model_script", lambda *a, **k: pytest.fail("Blender was started"))
     job = tmp_path / "jobs" / "test_cube"
@@ -159,6 +165,8 @@ def test_make_runs_the_jobs_sculta_script(fake, tmp_path, monkeypatch):
     report = pipeline.run_job("test cube", execute=False, jobs_dir=tmp_path / "jobs")
     assert report["status"] == "dry_run"
     assert report["model"]["source"] == "sculta"
+    note = next(n for n in report["advice"] if n["code"] == "sculta_size")
+    assert note["severity"] == "warn" and "20.00 x 20.00 x 20.00 mm" in note["message"]
     assert "fit_snug" in fake["calls"][0][1]["input"]
 
 

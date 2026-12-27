@@ -158,7 +158,8 @@ It is experimental. Sculta 0.5.1 can return a part that is the wrong size and
 report no error, on octagons and other regular outlines
 ([#917](https://github.com/wrong-nebula/sculta/issues/917)) and on some unions
 ([#928](https://github.com/wrong-nebula/sculta/issues/928)). The mesh checks do
-not catch that, so compare the size in the report with what you asked for.
+not catch that, so every Sculta run warns you to compare the size it made with
+what you asked for.
 Several parts, colours and fits need Blender, and so do the hand-off renders and
 the Hermes install.
 

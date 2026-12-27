@@ -9,8 +9,9 @@ writes a starter `jobs/<slug>/model.sculta`. Later runs find it by themselves.
 ## Compare the size on every run
 
 Sculta 0.5.1 can return wrong geometry and report success. The mesh is still
-closed, so no print3d check catches it. After each run compare the report's
-`model.size_mm` with the size you meant, and look at the plate preview. Known cases:
+closed, so no print3d check catches it. Every run therefore carries a `sculta_size`
+warning with the size it made: compare that with the size you meant, and look at
+the plate preview. The warning stays when the size is right. Known cases:
 
 - **Cuts in a regular outline** of 8 or more sides (`regpoly2d(8, ...)`, or the
   same points typed in): the flat sides bulge out to the circle. For an octagon,
