@@ -1,12 +1,17 @@
 """Which printer print3d slices for, and what its presets say about it.
 
-Each printer is a folder of flattened Studio presets, profiles/<key>/ with
-machine.json, process.json and filament.json (`print3d flatten --printer <key>`
-rebuilds one). The checks read the build volume and the nozzle count from those
-presets instead of pinning one printer, so adding a printer is its folder plus
-the PRESETS entry `flatten` builds it from, not a change to the checks. The
-entry also names the slicer that reads the folder: Bambu Studio for the Bambu
-Lab printers, ElegooSlicer for the Elegoo Centauri Carbons.
+Each printer is a folder of flattened slicer presets under profiles/<key>/:
+  - Bambu Studio and ElegooSlicer folders hold machine.json, process.json and
+    filament.json;
+  - PrusaSlicer folders hold config.json, which PrusaSlicer 3.x reads.
+
+`print3d flatten --printer <key>` rebuilds a folder from the installed slicer.
+The checks read the build volume and the nozzle count from those presets instead
+of pinning one printer, so adding a printer is its folder plus the PRESETS entry
+`flatten` builds it from, not a change to the checks. The entry also names the
+slicer that reads the folder: Bambu Studio for the Bambu Lab printers,
+ElegooSlicer for the Elegoo Centauri Carbons, PrusaSlicer for the Prusa
+printers.
 
 Choose with `print3d printer <key>` (saved in ~/print3d/printer.json), or for
 one run with $PRINT3D_PRINTER. Without either, print3d slices for the X2D, as
@@ -27,7 +32,7 @@ PROFILES = Path(__file__).resolve().parent / "profiles"
 PRINTER_ENV = "PRINT3D_PRINTER"
 DEFAULT_PRINTER = "x2d-0.4"
 DEFAULT_BED_TYPE = "Textured PEI Plate"
-SLICERS = {"bambu": "Bambu Studio", "elegoo": "ElegooSlicer"}
+SLICERS = {"bambu": "Bambu Studio", "elegoo": "ElegooSlicer", "prusa": "PrusaSlicer"}
 
 
 @dataclass(frozen=True)
@@ -79,6 +84,30 @@ PRESETS: dict[str, Presets] = {
         slicer="elegoo",
         vendor="Elegoo",
     ),
+    "prusa-core-one-0.4": Presets(
+        machine="Prusa CORE One & One+ 0.4 HF",
+        process="0.20mm BALANCED @COREONE 0.4HF",
+        filament="Prusament PLA @COREONE HF0.4@COREONE 0.4",
+        bed_type="Satin steel sheet",
+        slicer="prusa",
+        vendor="PrusaResearch",
+    ),
+    "prusa-mk4s-0.4": Presets(
+        machine="Prusa MK4S 0.4 HF",
+        process="0.20mm STRUCTURAL @MK4S 0.4HF",
+        filament="Prusament PLA @MK4S HF0.4@MK4S 0.4",
+        bed_type="Satin steel sheet",
+        slicer="prusa",
+        vendor="PrusaResearch",
+    ),
+    "prusa-mini-0.4": Presets(
+        machine="Prusa MINI & MINI+ 0.4",
+        process="0.20mm STRUCTURAL @MINI 0.4",
+        filament="Prusament PLA @MINI 0.4",
+        bed_type="Smooth PEI sheet",
+        slicer="prusa",
+        vendor="PrusaResearch",
+    ),
 }
 
 
@@ -121,11 +150,20 @@ class Printer:
     }
 
 
+def profiles_present(folder: Path) -> bool:
+    """Whether `folder` contains a complete pinned profile set for its slicer."""
+    if all((folder / name).is_file() for name in ("machine.json", "process.json", "filament.json")):
+        return True
+    return (folder / "config.json").is_file()
+
+
 def available() -> list[str]:
     """The printers print3d has pinned presets for."""
     if not PROFILES.is_dir():
         return []
-    return sorted(path.name for path in PROFILES.iterdir() if (path / "machine.json").is_file())
+    return sorted(
+        path.name for path in PROFILES.iterdir() if path.is_dir() and profiles_present(path)
+    )
 
 
 def choice_path() -> Path:
@@ -184,8 +222,62 @@ def _first_float(values: Any) -> float | None:
     return float(value)
 
 
+def _prusa_bed_mm(bed_shape: Any, max_height: Any) -> tuple[float, float, float]:
+    """Build volume from PrusaSlicer's bed_shape, a list of [x, y] corners."""
+    xs, ys = [float(point[0]) for point in bed_shape], [float(point[1]) for point in bed_shape]
+    return (max(xs) - min(xs), max(ys) - min(ys), float(max_height))
+
+
+def _prusa_supports_enabled(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() not in ("", "0", "false", "none", "enforcers_only")
+
+
+def _read_prusa_json(folder: Path, data: dict[str, Any]) -> Printer:
+    preset = data.get("preset") or {}
+    hw = preset.get("hw_config") or {}
+    printer_meta = preset.get("printer") or {}
+    cfg = data.get("configuration") or {}
+    cfg_printer = cfg.get("printer_settings") or {}
+    cfg_print = cfg.get("print_settings") or {}
+    cfg_filament = cfg.get("filament_settings") or {}
+
+    tools = hw.get("tools") or {}
+    first_tool = next(iter(tools.values()), {}) if isinstance(tools, dict) else {}
+    nozzle_val = (first_tool.get("features") or {}).get("nozzle_diameter")
+    if nozzle_val is None:
+        nozzle_val = _first_float(cfg_printer.get("nozzle_diameter")) or 0.4
+    nozzles = int(hw.get("tool_count") or len(cfg_printer.get("extruder_offset") or [1]))
+    materials = preset.get("materials") or []
+    first_mat = materials[0].get("name", "") if materials and isinstance(materials[0], dict) else ""
+    filament = str(first_mat or (cfg_filament.get("filament_type") or ["PLA"])[0])
+    sheet_name = (hw.get("sheet") or {}).get("name")
+    bed_type = (
+        PRESETS[folder.name].bed_type
+        if folder.name in PRESETS
+        else (f"{sheet_name} sheet" if sheet_name else DEFAULT_BED_TYPE)
+    )
+    return Printer(
+        key=folder.name,
+        name=str(printer_meta.get("name") or hw.get("config_name") or cfg_printer.get("printer_model") or folder.name),
+        nozzles=nozzles,
+        nozzle_mm=float(nozzle_val),
+        bed_mm=_prusa_bed_mm(cfg_printer["bed_shape"], cfg_printer["max_print_height"]),
+        layer_mm=float(cfg_print["layer_height"]),
+        supports=_prusa_supports_enabled(cfg_print.get("support_material", "none")),
+        filament=filament,
+        bed_type=bed_type,
+        filament_cost_per_kg=_first_float(cfg_filament.get("filament_cost")),
+        slicer="prusa",
+    )
+
+
 def read_printer(folder: Path) -> Printer:
     """The printer whose flattened presets are in `folder`."""
+    if not (folder / "machine.json").is_file():
+        if (folder / "config.json").is_file():
+            return _read_prusa_json(folder, _load(folder / "config.json"))
     machine = _load(folder / "machine.json")
     process = _load(folder / "process.json")
     filament = _load(folder / "filament.json")
@@ -211,7 +303,11 @@ def _slicer_for(key: str, machine: dict[str, Any]) -> str:
     if key in PRESETS:
         return PRESETS[key].slicer
     model = str(machine.get("printer_model") or machine.get("name") or "")
-    return "elegoo" if model.lower().startswith("elegoo") else "bambu"
+    if model.lower().startswith("elegoo"):
+        return "elegoo"
+    if model.lower().startswith("prusa"):
+        return "prusa"
+    return "bambu"
 
 
 def printer_info(key: str | None = None) -> Printer:

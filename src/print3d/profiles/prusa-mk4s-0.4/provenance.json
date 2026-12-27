@@ -1,0 +1,13 @@
+{
+  "slicer": "prusa",
+  "profiles_version": "1.0.28",
+  "machine": "Prusa MK4S 0.4 HF",
+  "process": "0.20mm STRUCTURAL @MK4S 0.4HF",
+  "filaments": [
+    "Prusament PLA @MK4S HF0.4@MK4S 0.4"
+  ],
+  "bed_type": "Satin steel sheet",
+  "print_keys": 228,
+  "printer_keys": 66,
+  "filament_keys": 68
+}

@@ -9,10 +9,12 @@ from __future__ import annotations
 import json
 import os
 import re
+import subprocess
+import tempfile
 from pathlib import Path
 from typing import Any, Iterable, Literal
 
-from print3d.printers import DEFAULT_BED_TYPE, DEFAULT_PRINTER, PRESETS
+from print3d.printers import DEFAULT_BED_TYPE, DEFAULT_PRINTER, PRESETS, Presets
 
 ProfileKind = Literal["machine", "process", "filament"]
 META_SKIP = {"inherits", "include", "instantiation", "setting_id", "is_custom_defined"}
@@ -320,6 +322,83 @@ def flatten_presets(
 flatten_x2d = flatten_presets
 
 
+def flatten_prusa(
+    printer: str,
+    presets: Presets,
+    *,
+    output_dir: Path,
+    slicer_path: str | None = None,
+) -> dict[str, Any]:
+    """Export a PrusaSlicer printer preset (config.json) via the CLI."""
+    from print3d.studio import StudioError, find_prusa, prusa_major_version
+
+    try:
+        binary = Path(slicer_path).expanduser().resolve() if slicer_path else find_prusa()
+    except StudioError as exc:
+        raise FlattenError(str(exc)) from exc
+    major = prusa_major_version(binary)
+    if major is not None and major < 3:
+        raise FlattenError(
+            f"`print3d flatten --printer {printer}` requires PrusaSlicer 3.x (--save JSON export); "
+            f"found PrusaSlicer {major}.x at {binary}."
+        )
+    output_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output_dir, prefix=".flatten-") as temporary:
+        staged = Path(temporary)
+        staged_json = staged / "config.json"
+        command = [
+            str(binary),
+            "--printer-profile",
+            presets.machine,
+            "--print-profile",
+            presets.process,
+            "--material-profile",
+            presets.filament,
+            "--save",
+            str(staged_json),
+        ]
+        result = subprocess.run(command, check=False, capture_output=True, text=True, timeout=60)
+        if result.returncode != 0 or not staged_json.is_file():
+            raise FlattenError(
+                f"PrusaSlicer failed to export presets for {printer!r} (exit {result.returncode}): "
+                f"{(result.stderr or result.stdout)[-1000:]}"
+            )
+        try:
+            data = load_json(staged_json)
+        except json.JSONDecodeError as exc:
+            raise FlattenError(
+                f"PrusaSlicer did not write a JSON config (PrusaSlicer 3.x is required): {exc}"
+            ) from exc
+        cfg = data.setdefault("configuration", {})
+        cfg.setdefault("printer_settings", {})["binary_gcode"] = False
+        cfg.setdefault("print_settings", {})["support_material"] = "none"
+        write_profile(staged_json, data)
+
+        hw = (data.get("preset") or {}).get("hw_config") or {}
+        provenance = {
+            "slicer": "prusa",
+            "profiles_version": hw.get("repo_version"),
+            "machine": presets.machine,
+            "process": presets.process,
+            "filaments": [presets.filament],
+            "bed_type": presets.bed_type,
+            "print_keys": len(cfg.get("print_settings") or {}),
+            "printer_keys": len(cfg.get("printer_settings") or {}),
+            "filament_keys": len(cfg.get("filament_settings") or {}),
+        }
+        staged_prov = staged / "provenance.json"
+        staged_prov.write_text(json.dumps(provenance, indent=2) + "\n", encoding="utf-8")
+
+        config_json = output_dir / "config.json"
+        staged_json.replace(config_json)
+        staged_prov.replace(output_dir / "provenance.json")
+
+    return {
+        "config_json_path": str(config_json),
+        "provenance": provenance,
+    }
+
+
 def flatten_printer(
     printer: str,
     *,
@@ -333,6 +412,8 @@ def flatten_printer(
         raise FlattenError(
             f"print3d does not know the presets for {printer!r}. Known: {', '.join(sorted(PRESETS))}."
         )
+    if presets.slicer == "prusa":
+        return flatten_prusa(printer, presets, output_dir=output_dir, slicer_path=slicer_path)
     return flatten_presets(
         profiles_root=profiles_root,
         output_dir=output_dir,

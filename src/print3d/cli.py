@@ -273,10 +273,7 @@ def cmd_status(_args: argparse.Namespace) -> int:
             **paths,
             "printer": {**choice, "summary": printer.describe()},
             "profiles": str(profiles),
-            "profiles_present": all(
-                (profiles / name).is_file()
-                for name in ("machine.json", "process.json", "filament.json")
-            ),
+            "profiles_present": printers.profiles_present(profiles),
             "stops_at": f"review in {printer.slicer_name}",
         }
     )
@@ -287,24 +284,43 @@ def cmd_plan(args: argparse.Namespace) -> int:
     profiles = default_profiles_dir()
     printer = printers.read_printer(profiles)
     output = Path(args.output)
-    request = SliceRequest(
-        input_mesh=Path(args.mesh),
-        output_3mf=output,
-        machine=profiles / "machine.json",
-        process=profiles / "process.json",
-        filaments=(profiles / "filament.json",),
-        datadir=output.parent / "studio-datadir",
-        output_dir=output.parent,
-        bed_type=printer.bed_type,
-        slicer=printer.slicer,
-    )
+    if printer.slicer == "prusa":
+        prusa_cfg = profiles / "config.json"
+        request = SliceRequest(
+            input_mesh=Path(args.mesh),
+            output_3mf=output,
+            machine=prusa_cfg,
+            process=prusa_cfg,
+            filaments=(prusa_cfg,),
+            datadir=output.parent / "studio-datadir",
+            output_dir=output.parent,
+            bed_type=printer.bed_type,
+            slicer="prusa",
+            prusa_config=prusa_cfg,
+        )
+    else:
+        request = SliceRequest(
+            input_mesh=Path(args.mesh),
+            output_3mf=output,
+            machine=profiles / "machine.json",
+            process=profiles / "process.json",
+            filaments=(profiles / "filament.json",),
+            datadir=output.parent / "studio-datadir",
+            output_dir=output.parent,
+            bed_type=printer.bed_type,
+            slicer=printer.slicer,
+        )
     _print_json(slice_plan(request))
     return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="print3d", description="Idea to a reviewable slicer project for a Bambu Lab X2D, P2S, X1 Carbon or A1, or an Elegoo Centauri Carbon or Carbon 2"
+        prog="print3d",
+        description=(
+            "Idea to a reviewable slicer project for a Bambu Lab X2D, P2S, X1 Carbon or A1, "
+            "an Elegoo Centauri Carbon or Carbon 2, or a Prusa CORE One, MK4S or MINI+"
+        ),
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
 
@@ -349,10 +365,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     check_cmd = sub.add_parser("check", help="Printability of a mesh, and of its slice")
     check_cmd.add_argument("mesh")
-    check_cmd.add_argument("--project", help="Sliced .gcode.3mf to read layer data from")
+    check_cmd.add_argument("--project", help="Sliced .gcode.3mf or .gcode to read layer data from")
     check_cmd.set_defaults(func=cmd_check)
 
-    inspect_cmd = sub.add_parser("inspect", help="Read a sliced .gcode.3mf")
+    inspect_cmd = sub.add_parser("inspect", help="Read a sliced .gcode.3mf or .gcode")
     inspect_cmd.add_argument("project")
     inspect_cmd.set_defaults(func=cmd_inspect)
 
@@ -466,10 +482,10 @@ def build_parser() -> argparse.ArgumentParser:
     status_cmd = sub.add_parser("status", help="Show Blender, slicer and profile paths")
     status_cmd.set_defaults(func=cmd_status)
 
-    doctor_cmd = sub.add_parser("doctor", help="Check Blender and Bambu Studio before starting a job")
+    doctor_cmd = sub.add_parser("doctor", help="Check Blender and the printer's slicer before starting a job")
     doctor_cmd.set_defaults(func=cmd_doctor)
 
-    plan_cmd = sub.add_parser("plan", help="Print the Studio command without running it")
+    plan_cmd = sub.add_parser("plan", help="Print the slicer command without running it")
     plan_cmd.add_argument("mesh")
     plan_cmd.add_argument("output")
     plan_cmd.set_defaults(func=cmd_plan)

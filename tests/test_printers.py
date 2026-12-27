@@ -107,7 +107,13 @@ def test_a_saved_choice_sticks_and_the_environment_overrides_it(own_printer_choi
 
 @pytest.mark.parametrize("key", ["a1mini-0.4", "../x2d-0.4", "x2d-0.4/..", "X2D-0.4", "p2s"])
 def test_an_unknown_printer_is_refused(key, own_printer_choice, monkeypatch):
-    with pytest.raises(ValueError, match="a1-0.4, elegoo-cc-0.4, elegoo-cc2-0.4, p2s-0.4, x1c-0.4, x2d-0.4"):
+    with pytest.raises(
+        ValueError,
+        match=(
+            "a1-0.4, elegoo-cc-0.4, elegoo-cc2-0.4, p2s-0.4, "
+            "prusa-core-one-0.4, prusa-mini-0.4, prusa-mk4s-0.4, x1c-0.4, x2d-0.4"
+        ),
+    ):
         printers.choose_printer(key)
     assert not own_printer_choice.exists()
     monkeypatch.setenv(printers.PRINTER_ENV, key)
@@ -208,7 +214,13 @@ def test_flatten_resolves_a_printers_presets(tmp_path):
 
 
 def test_flatten_refuses_a_printer_it_has_no_presets_for(tmp_path):
-    with pytest.raises(FlattenError, match="a1-0.4, elegoo-cc-0.4, elegoo-cc2-0.4, p2s-0.4, x1c-0.4, x2d-0.4"):
+    with pytest.raises(
+        FlattenError,
+        match=(
+            "a1-0.4, elegoo-cc-0.4, elegoo-cc2-0.4, p2s-0.4, "
+            "prusa-core-one-0.4, prusa-mini-0.4, prusa-mk4s-0.4, x1c-0.4, x2d-0.4"
+        ),
+    ):
         flatten_printer("a1mini-0.4", profiles_root=tmp_path, output_dir=tmp_path / "out")
 
 

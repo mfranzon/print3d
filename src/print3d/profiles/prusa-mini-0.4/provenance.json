@@ -1,0 +1,13 @@
+{
+  "slicer": "prusa",
+  "profiles_version": "1.0.28",
+  "machine": "Prusa MINI & MINI+ 0.4",
+  "process": "0.20mm STRUCTURAL @MINI 0.4",
+  "filaments": [
+    "Prusament PLA @MINI 0.4"
+  ],
+  "bed_type": "Smooth PEI sheet",
+  "print_keys": 228,
+  "printer_keys": 66,
+  "filament_keys": 68
+}

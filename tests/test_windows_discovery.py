@@ -9,8 +9,8 @@ from print3d import blender, studio, windows
 @pytest.fixture
 def windows_env(tmp_path, monkeypatch):
     monkeypatch.setattr(windows, "sys", SimpleNamespace(platform="win32"))
-    for name in ("ProgramW6432", "ProgramFiles", "ProgramFiles(x86)",
-                 "BLENDER_BIN", "BAMBU_STUDIO_BIN"):
+    for name in ("ProgramW6432", "ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA",
+                 "BLENDER_BIN", "BAMBU_STUDIO_BIN", "PRUSA_SLICER_BIN"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(blender, "BLENDER_LOCATIONS", ())
     monkeypatch.setattr(blender.shutil, "which", lambda *a, **kw: None)
@@ -33,6 +33,8 @@ APPS = [
      "Blender Foundation/Blender 4.2/blender.exe"),
     (studio.find_studio, studio.StudioError, "BAMBU_STUDIO_BIN",
      "Bambu Studio/bambu-studio.exe"),
+    (studio.find_prusa, studio.StudioError, "PRUSA_SLICER_BIN",
+     "Prusa3D/PrusaSlicer/prusa-slicer-console.exe"),
 ]
 
 
@@ -111,3 +113,12 @@ def test_unset_program_files_does_not_search_current_directory(
     monkeypatch.setattr(Path, "is_file", lambda path: path.is_relative_to(tmp_path))
     with pytest.raises(error, match=env):
         find(search_path="")
+
+
+def test_prusa_windows_localappdata_and_gui_fallback(windows_env, tmp_path, monkeypatch):
+    local = tmp_path / "LocalAppData"
+    monkeypatch.setenv("LOCALAPPDATA", str(local))
+    gui_exe = executable(local / "Programs" / "Prusa3D" / "PrusaSlicer" / "prusa-slicer.exe")
+    assert studio.find_prusa(search_path="") == gui_exe
+    console_exe = executable(local / "Programs" / "Prusa3D" / "PrusaSlicer" / "prusa-slicer-console.exe")
+    assert studio.find_prusa(search_path="") == console_exe

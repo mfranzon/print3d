@@ -1,0 +1,936 @@
+{
+  "preset": {
+    "hw_config": {
+      "config_id": "6b4f5a52-53ce-4dcd-8dd9-b67451220099",
+      "printer_id": "MK4S",
+      "vendor_id": "PrusaResearch",
+      "repo_id": "prusa-research-fff",
+      "repo_version": "1.0.28",
+      "config_name": "Prusa MK4S 0.4 HF",
+      "config_short_name": "Prusa MK4S",
+      "technology": "fff",
+      "model": "MK4S",
+      "base_model": "MK4",
+      "tool_count": 1,
+      "features": {
+        "supports_non_high_flow_nozzle": true,
+        "supports_mmu_08_nozzle": false,
+        "supports_mmu_05_nozzle": false,
+        "supports_mmu_03_nozzle": false,
+        "supports_tool_preheating": false,
+        "supports_mmu_06_nozzle": true,
+        "supports_mmu3_8bit": false,
+        "supports_mmu2s": false,
+        "supports_high_temp_nozzle": false,
+        "supports_high_flow_nozzle": true,
+        "auxiliary_travel_anchor_x": -1.0,
+        "auxiliary_travel_anchor_y": -1.0,
+        "bed_segments_x": 1.0,
+        "supports_mmu3_32bit": true,
+        "bed_segments_y": 1.0,
+        "supports_05_nozzle": true,
+        "supports_mmu_025_nozzle": false,
+        "supports_06_nozzle": true,
+        "input_shaper": true,
+        "multi_extruder": false,
+        "planetary_gearbox": true,
+        "supports_mmu_04_nozzle": true,
+        "supports_025_nozzle": true,
+        "supports_04_nozzle": true,
+        "supports_03_nozzle": true,
+        "supports_08_nozzle": true
+      },
+      "tools": {
+        "0": {
+          "type": "print_head",
+          "id": "0.4HF",
+          "name": "0.4 HF",
+          "features": {
+            "nozzle_high_temp": false,
+            "nozzle_high_flow": true,
+            "nozzle_diameter": 0.4
+          },
+          "slicer_material": {
+            "id": "Bjf6ElbJTLa4JQ5PXmdWxQ",
+            "type": "PLA",
+            "features": {}
+          },
+          "material_package_instance": {
+            "package": {
+              "material": {
+                "brand": {
+                  "slug": "prusament",
+                  "uuid": "ae5ff34e-298e-50c9-8f77-92a97fb30b09"
+                },
+                "type": "PLA"
+              }
+            }
+          }
+        }
+      },
+      "sheet": {
+        "id": "satin",
+        "name": "Satin",
+        "type": "satin",
+        "features": {
+          "cold": false
+        }
+      },
+      "template_id": "mk4s",
+      "legacy_printer_model": "MK4S",
+      "bed_model": "mk4_bed.stl",
+      "bed_texture": "mk4s.svg",
+      "thumbnail": "MK4S_thumbnail.svg"
+    },
+    "printer": {
+      "name": "Original Prusa MK4S",
+      "id": "TDsUrDxOQlCYG6xiqVozSQ",
+      "root_id": "iTdBKPPOQeaxwd5slYDppg",
+      "conditions": [
+        "(tool.nozzle_diameter == 0.4)",
+        "(printer.model == \"MK4S\")",
+        "(printer.base_model == \"MK4\")",
+        "!((tool.nozzle_diameter == 0.25))",
+        "!((tool.nozzle_diameter == 0.3))",
+        "!(((feeder.base_model == \"MMU3\") and not feeder.single_mode))",
+        "!((printer.model == \"MK4\"))"
+      ]
+    },
+    "print": {
+      "name": "0.20mm STRUCTURAL @MK4S 0.4HF",
+      "id": "/mC9Vo8TRy6uSzeomc6fzg",
+      "root_id": "zGbKiYiTSXWPe28oGuRD+A",
+      "conditions": [
+        "(printer.base_model != \"XL\")",
+        "(tool.nozzle_diameter == 0.4)",
+        "(printer.base_model == \"MK4\")",
+        "(tool.nozzle_diameter == 0.4)",
+        "tool.nozzle_high_flow",
+        "(printer.model =~ /(MK4S|MK3.9S)/)",
+        "!((printer.base_model == \"MK3\"))",
+        "!((tool.nozzle_diameter == 0.25))",
+        "!((tool.nozzle_diameter == 0.3))"
+      ]
+    },
+    "tools": [
+      {
+        "name": "no tool",
+        "id": "Rgru6inbQbeC/768+jBDkA",
+        "root_id": "common MK4S",
+        "conditions": [
+          "(printer.model =~ /(MK4S|MK3.9S)/)"
+        ]
+      }
+    ],
+    "materials": [
+      {
+        "name": "Prusament PLA @MK4S HF0.4@MK4S 0.4",
+        "id": "Bjf6ElbJTLa4JQ5PXmdWxQ",
+        "root_id": "Prusament PLA",
+        "conditions": [
+          "(sheet.type != \"cold\")",
+          "tool.nozzle_high_flow",
+          "(tool.nozzle_diameter == 0.4)",
+          "(printer.model =~ /(MK4S|MK3.9S)/)",
+          "(sheet.type != \"cold\")",
+          "((printer.base_model =~ /(COREONE|MK4|MK3.5|MK2|XL|MK3|MK2.5|MINI|COREONE_INDX)/) and not print.high_temp_printhead)",
+          "tool.nozzle_high_flow",
+          "(tool.nozzle_diameter == 0.4)",
+          "(printer.model =~ /(MK4S|MK3.9S)/)",
+          "!(((printer.base_model =~ /(COREONE|MK4)/) and (feeder.base_model == \"MMU3\")))",
+          "!((printer.base_model == \"COREONE_INDX\"))",
+          "!((printer.base_model == \"COREONE\"))",
+          "!((printer.base_model == \"COREONE_INDX\"))",
+          "!((tool.nozzle_diameter == 0.25))",
+          "!((tool.nozzle_diameter == 0.3))",
+          "!((printer.base_model == \"COREONE_INDX\"))",
+          "!((printer.base_model == \"COREONE\"))",
+          "!((printer.model == \"XL\"))",
+          "!((printer.model == \"XLP\"))",
+          "!((printer.model =~ /(MK4|MK3.9)/))",
+          "!((tool.nozzle_diameter == 0.25))",
+          "!((tool.nozzle_diameter == 0.3))",
+          "!((printer.base_model == \"COREONE\"))",
+          "!((printer.base_model == \"COREONE_INDX\"))",
+          "!((printer.model == \"XL\"))",
+          "!((printer.model == \"XLP\"))",
+          "!((printer.model =~ /(MK4|MK3.9)/))"
+        ],
+        "features": {
+          "$.brand.uuid": "ae5ff34e-298e-50c9-8f77-92a97fb30b09",
+          "$.brand.slug": "prusament",
+          "$.type": "PLA"
+        }
+      }
+    ],
+    "material_matdb_uuids": [
+      ""
+    ]
+  },
+  "configuration": {
+    "print_settings": {
+      "arc_fitting": "emit_center",
+      "automatic_extrusion_widths": false,
+      "automatic_infill_combination": false,
+      "automatic_infill_combination_max_layer_height": {
+        "value": 100.0,
+        "is_percent": true
+      },
+      "avoid_crossing_curled_overhangs": false,
+      "avoid_crossing_perimeters": false,
+      "avoid_crossing_perimeters_max_detour": 0.0,
+      "bed_temperature_extruder": 0,
+      "bottom_fill_pattern": "monotonic",
+      "bottom_solid_layers": 4,
+      "bottom_solid_min_thickness": 0.5,
+      "bridge_acceleration": 1500.0,
+      "bridge_angle": 0.0,
+      "bridge_flow_ratio": 1.0,
+      "bridge_speed": 50.0,
+      "brim_separation": 0.1,
+      "brim_type": "no_brim",
+      "brim_width": 5.0,
+      "complete_objects": false,
+      "custom_parameters_print": "",
+      "default_acceleration": 2500.0,
+      "default_material": "Prusament PLA",
+      "default_tool_print": "",
+      "deretract_speed": 25.0,
+      "dont_support_bridges": false,
+      "draft_shield": "disabled",
+      "elefant_foot_compensation": 0.2,
+      "enable_dynamic_overhang_speeds": true,
+      "ensure_vertical_shell_thickness": "enabled",
+      "external_perimeter_acceleration": 1500.0,
+      "external_perimeter_extrusion_width": {
+        "value": 0.45,
+        "is_percent": false
+      },
+      "external_perimeter_speed": {
+        "value": 45.0,
+        "is_percent": false
+      },
+      "external_perimeters_first": false,
+      "extra_perimeters": false,
+      "extra_perimeters_on_overhangs": false,
+      "extrusion_width": {
+        "value": 0.45,
+        "is_percent": false
+      },
+      "fill_angle": 45.0,
+      "fill_density": {
+        "value": 15.0,
+        "is_percent": true
+      },
+      "fill_pattern": "grid",
+      "first_layer_acceleration": 500.0,
+      "first_layer_acceleration_over_raft": 0.0,
+      "first_layer_external_perimeter_speed": {
+        "value": 0.0,
+        "is_percent": false
+      },
+      "first_layer_extrusion_width": {
+        "value": 0.5,
+        "is_percent": false
+      },
+      "first_layer_gap_fill_speed": {
+        "value": 0.0,
+        "is_percent": false
+      },
+      "first_layer_height": {
+        "value": 0.2,
+        "is_percent": false
+      },
+      "first_layer_infill_speed": {
+        "value": 0.0,
+        "is_percent": false
+      },
+      "first_layer_perimeter_speed": {
+        "value": 0.0,
+        "is_percent": false
+      },
+      "first_layer_solid_infill_speed": {
+        "value": 100.0,
+        "is_percent": false
+      },
+      "first_layer_speed": {
+        "value": 40.0,
+        "is_percent": false
+      },
+      "first_layer_speed_over_raft": {
+        "value": 30.0,
+        "is_percent": false
+      },
+      "first_layer_support_material_speed": {
+        "value": 0.0,
+        "is_percent": false
+      },
+      "first_layer_top_solid_infill_speed": {
+        "value": 0.0,
+        "is_percent": false
+      },
+      "fuzzy_skin": "none",
+      "fuzzy_skin_point_dist": 0.8,
+      "fuzzy_skin_thickness": 0.3,
+      "gap_fill_enabled": true,
+      "gap_fill_speed": 60.0,
+      "gcode_comments": false,
+      "gcode_label_objects": "firmware",
+      "gcode_resolution": 0.008,
+      "gcode_substitutions": [],
+      "infill_acceleration": 4000.0,
+      "infill_anchor": {
+        "value": 2.0,
+        "is_percent": false
+      },
+      "infill_anchor_max": {
+        "value": 12.0,
+        "is_percent": false
+      },
+      "infill_every_layers": 1,
+      "infill_extruder": 1,
+      "infill_extrusion_width": {
+        "value": 0.45,
+        "is_percent": false
+      },
+      "infill_first": false,
+      "infill_overlap": {
+        "value": 15.0,
+        "is_percent": true
+      },
+      "infill_speed": 120.0,
+      "interface_shells": false,
+      "interlocking_beam": false,
+      "interlocking_beam_layer_count": 2,
+      "interlocking_beam_width": 0.8,
+      "interlocking_boundary_avoidance": 2,
+      "interlocking_depth": 2,
+      "interlocking_orientation": 22.5,
+      "internal_bridge_flow_ratio": 0.0,
+      "ironing": false,
+      "ironing_flowrate": {
+        "value": 15.0,
+        "is_percent": true
+      },
+      "ironing_spacing": 0.1,
+      "ironing_speed": 15.0,
+      "ironing_type": "top",
+      "layer_height": 0.2,
+      "max_layer_height": 0.3,
+      "max_volumetric_extrusion_rate_slope_negative": 0.0,
+      "max_volumetric_extrusion_rate_slope_positive": 0.0,
+      "min_bead_width": {
+        "value": 85.0,
+        "is_percent": true
+      },
+      "min_feature_size": {
+        "value": 25.0,
+        "is_percent": true
+      },
+      "min_layer_height": 0.07,
+      "min_skirt_length": 4.0,
+      "mmu_segmented_region_interlocking_depth": 0.0,
+      "mmu_segmented_region_max_width": 5.0,
+      "notes": "",
+      "only_one_perimeter_first_layer": false,
+      "only_retract_when_crossing_perimeters": false,
+      "ooze_prevention": false,
+      "output_filename_format": "{input_filename_base}_{layer_height}mm_{printing_filament_types}_{printer_model}_{print_time}.gcode",
+      "over_bridge_speed": {
+        "value": 50.0,
+        "is_percent": true
+      },
+      "over_support_interface_acceleration": 0.0,
+      "over_support_interface_speed": 0.0,
+      "overhang_speed_0": {
+        "value": 15.0,
+        "is_percent": false
+      },
+      "overhang_speed_1": {
+        "value": 25.0,
+        "is_percent": false
+      },
+      "overhang_speed_2": {
+        "value": 45.0,
+        "is_percent": false
+      },
+      "overhang_speed_3": {
+        "value": 90.0,
+        "is_percent": true
+      },
+      "overhangs": true,
+      "perimeter_acceleration": 2500.0,
+      "perimeter_extruder": 1,
+      "perimeter_extrusion_width": {
+        "value": 0.45,
+        "is_percent": false
+      },
+      "perimeter_generator": "arachne",
+      "perimeter_speed": 80.0,
+      "perimeters": 2,
+      "post_process": [],
+      "raft_contact_distance": 0.2,
+      "raft_expansion": 1.5,
+      "raft_first_layer_density": {
+        "value": 90.0,
+        "is_percent": true
+      },
+      "raft_first_layer_expansion": 3.0,
+      "raft_layers": 0,
+      "resolution": 0.0,
+      "retract_before_travel": 1.5,
+      "retract_before_wipe": {
+        "value": 80.0,
+        "is_percent": true
+      },
+      "retract_layer_change": true,
+      "retract_length": 0.7,
+      "retract_length_toolchange": 0.0,
+      "retract_lift": 0.2,
+      "retract_lift_above": 0.0,
+      "retract_lift_below": 219.0,
+      "retract_restart_extra": 0.0,
+      "retract_restart_extra_toolchange": 0.0,
+      "retract_speed": 35.0,
+      "scarf_seam_entire_loop": false,
+      "scarf_seam_length": 20.0,
+      "scarf_seam_max_segment_length": 1.0,
+      "scarf_seam_on_inner_perimeters": false,
+      "scarf_seam_only_on_smooth": true,
+      "scarf_seam_placement": "nowhere",
+      "scarf_seam_start_height": {
+        "value": 0.0,
+        "is_percent": true
+      },
+      "seam_gap_distance": {
+        "value": 15.0,
+        "is_percent": true
+      },
+      "seam_position": "aligned",
+      "single_extruder_multi_material_priming": false,
+      "skirt_distance": 6.0,
+      "skirt_height": 1,
+      "skirts": 0,
+      "slice_closing_radius": 0.049,
+      "slicing_mode": "regular",
+      "small_perimeter_speed": {
+        "value": 45.0,
+        "is_percent": false
+      },
+      "solid_infill_acceleration": 3000.0,
+      "solid_infill_below_area": 0.0,
+      "solid_infill_every_layers": 0,
+      "solid_infill_extruder": 1,
+      "solid_infill_extrusion_width": {
+        "value": 0.45,
+        "is_percent": false
+      },
+      "solid_infill_speed": {
+        "value": 140.0,
+        "is_percent": false
+      },
+      "spiral_vase": false,
+      "staggered_inner_seams": false,
+      "standby_temperature_delta": -5,
+      "support_material": "none",
+      "support_material_angle": 0.0,
+      "support_material_bottom_contact_distance": 0.0,
+      "support_material_bottom_interface_layers": 0,
+      "support_material_buildplate_only": false,
+      "support_material_closing_radius": 2.0,
+      "support_material_contact_distance": 0.2,
+      "support_material_enforce_layers": 0,
+      "support_material_extruder": 0,
+      "support_material_extrusion_width": {
+        "value": 0.4,
+        "is_percent": false
+      },
+      "support_material_first_layer_density": {
+        "value": 90.0,
+        "is_percent": true
+      },
+      "support_material_first_layer_expansion": 3.0,
+      "support_material_interface_contact_loops": false,
+      "support_material_interface_extruder": 0,
+      "support_material_interface_layers": 3,
+      "support_material_interface_pattern": "auto",
+      "support_material_interface_spacing": 0.2,
+      "support_material_interface_speed": {
+        "value": 50.0,
+        "is_percent": false
+      },
+      "support_material_pattern": "rectilinear",
+      "support_material_spacing": 2.0,
+      "support_material_speed": 120.0,
+      "support_material_style": "snug",
+      "support_material_synchronize_layers": false,
+      "support_material_threshold": 40,
+      "support_material_with_sheath": false,
+      "support_material_xy_spacing": {
+        "value": 80.0,
+        "is_percent": true
+      },
+      "support_tree_angle": 40.0,
+      "support_tree_angle_slow": 25.0,
+      "support_tree_branch_diameter": 2.0,
+      "support_tree_branch_diameter_angle": 5.0,
+      "support_tree_branch_diameter_double_wall": 8.0,
+      "support_tree_branch_distance": 1.0,
+      "support_tree_tip_diameter": 0.8,
+      "support_tree_top_rate": {
+        "value": 30.0,
+        "is_percent": true
+      },
+      "thick_bridges": false,
+      "thick_internal_bridges": true,
+      "thin_walls": false,
+      "toolchange_ordering": "optimized",
+      "top_fill_pattern": "monotoniclines",
+      "top_infill_extrusion_width": {
+        "value": 0.42,
+        "is_percent": false
+      },
+      "top_one_perimeter_type": "none",
+      "top_solid_infill_acceleration": 1200.0,
+      "top_solid_infill_speed": {
+        "value": 80.0,
+        "is_percent": false
+      },
+      "top_solid_layers": 5,
+      "top_solid_min_thickness": 0.7,
+      "travel_acceleration": 4000.0,
+      "travel_lift_before_obstacle": false,
+      "travel_max_lift": 1.5,
+      "travel_ramping_lift": true,
+      "travel_short_distance_acceleration": 250.0,
+      "travel_slope": 1.0,
+      "travel_speed": 300.0,
+      "travel_speed_z": 12.0,
+      "wall_distribution_count": 1,
+      "wall_transition_angle": 10.0,
+      "wall_transition_filter_deviation": {
+        "value": 25.0,
+        "is_percent": true
+      },
+      "wall_transition_length": {
+        "value": 100.0,
+        "is_percent": true
+      },
+      "wipe": false,
+      "wipe_into_infill": false,
+      "wipe_into_objects": false,
+      "wipe_tower": true,
+      "wipe_tower_acceleration": 0.0,
+      "wipe_tower_bridging": 10.0,
+      "wipe_tower_brim_width": 3.0,
+      "wipe_tower_cone_angle": 25.0,
+      "wipe_tower_deretraction_spread_ratio": 0.125,
+      "wipe_tower_extra_flow": {
+        "value": 250.0,
+        "is_percent": true
+      },
+      "wipe_tower_extra_spacing": {
+        "value": 110.0,
+        "is_percent": true
+      },
+      "wipe_tower_extruder": 0,
+      "wipe_tower_max_purge_speed": 0.0,
+      "wipe_tower_no_sparse_layers": false,
+      "wipe_tower_width": 60.0,
+      "xy_size_compensation": 0.0
+    },
+    "toolprint_settings": {},
+    "printer_settings": {
+      "autoemit_temperature_commands": true,
+      "bed_custom_model": "",
+      "bed_custom_texture": "",
+      "bed_shape": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          250.0,
+          0.0
+        ],
+        [
+          250.0,
+          210.0
+        ],
+        [
+          0.0,
+          210.0
+        ]
+      ],
+      "before_layer_gcode": ";BEFORE_LAYER_CHANGE\nG92 E0.0\n;[layer_z]\nM201 X{interpolate_table(extruded_weight_total, (0,4000), (1400,2500), (20000,2500))} Y{interpolate_table(extruded_weight_total, (0,4000), (1400,2500), (20000,2500))}\n",
+      "between_objects_gcode": "",
+      "binary_gcode": false,
+      "color_change_gcode": "M600\nG1 E0.3 F1500 ; prime after color change",
+      "cooling_tube_length": 20.0,
+      "cooling_tube_retraction": 45.0,
+      "custom_parameters_printer": "",
+      "default_print": "0.20mm SPEED",
+      "enable_pressure_advance_during_ramming": false,
+      "end_gcode": "{if layer_z < max_print_height}G1 Z{z_offset+min(max_layer_z+1, max_print_height)} F720 ; Move print head up{endif}\nM104 S0 ; turn off temperature\nM140 S0 ; turn off heatbed\nM107 ; turn off fan\nG1 X241 Y170 F3600 ; park\n{if layer_z < max_print_height}G1 Z{z_offset+min(max_layer_z+23, max_print_height)} F300 ; Move print head up{endif}\nG4 ; wait\nM572 S0 ; reset PA\nM593 X T2 F0 ; disable IS\nM593 Y T2 F0 ; disable IS\nM84 X Y E ; disable motors\n; max_layer_z = [max_layer_z]",
+      "extra_loading_move": -52.0,
+      "extruder_clearance_height": 20.0,
+      "extruder_clearance_radius": 20.0,
+      "extruder_offset": [
+        [
+          0.0,
+          0.0
+        ]
+      ],
+      "filament_change_time": 0.0,
+      "gcode_flavor": "marlin2",
+      "high_current_on_filament_swap": false,
+      "layer_gcode": ";AFTER_LAYER_CHANGE\n;[layer_z]\n{if ! spiral_vase}M74 W[extruded_weight_total]{endif}\n",
+      "machine_limits_usage": "emit_to_gcode",
+      "machine_max_acceleration_e": [
+        2500.0,
+        2500.0
+      ],
+      "machine_max_acceleration_extruding": [
+        4000.0,
+        2500.0
+      ],
+      "machine_max_acceleration_retracting": [
+        2500.0,
+        2500.0
+      ],
+      "machine_max_acceleration_travel": [
+        4000.0,
+        2500.0
+      ],
+      "machine_max_acceleration_x": [
+        4000.0,
+        2500.0
+      ],
+      "machine_max_acceleration_y": [
+        4000.0,
+        2500.0
+      ],
+      "machine_max_acceleration_z": [
+        200.0,
+        200.0
+      ],
+      "machine_max_feedrate_e": [
+        100.0,
+        100.0
+      ],
+      "machine_max_feedrate_x": [
+        300.0,
+        160.0
+      ],
+      "machine_max_feedrate_y": [
+        300.0,
+        160.0
+      ],
+      "machine_max_feedrate_z": [
+        40.0,
+        40.0
+      ],
+      "machine_max_jerk_e": [
+        10.0,
+        10.0
+      ],
+      "machine_max_jerk_x": [
+        8.0,
+        8.0
+      ],
+      "machine_max_jerk_y": [
+        8.0,
+        8.0
+      ],
+      "machine_max_jerk_z": [
+        2.0,
+        2.0
+      ],
+      "machine_max_junction_deviation": [
+        0.01,
+        0.01
+      ],
+      "machine_min_extruding_rate": [
+        0.0,
+        0.0
+      ],
+      "machine_min_travel_rate": [
+        0.0,
+        0.0
+      ],
+      "max_print_height": 220.0,
+      "multimaterial_purging": 80.0,
+      "parking_pos_retraction": 84.0,
+      "pause_print_gcode": "M601",
+      "prefer_clockwise_movements": false,
+      "printer_model": "MK4S",
+      "printer_notes": "",
+      "printer_technology": "FFF",
+      "printer_variant": "",
+      "printer_vendor": "",
+      "remaining_times": true,
+      "silent_mode": true,
+      "single_extruder_multi_material": false,
+      "start_gcode": "M17 ; enable steppers\nM862.1 P[nozzle_diameter] A{(filament_abrasive[0] ? 1 : 0)} F{(nozzle_high_flow[0] ? 1 : 0)} ; nozzle check\nM862.3 P \"MK4S\" ; printer model check\nM862.5 P2 ; g-code level check\nM862.6 P\"Input shaper\" ; FW feature check\nM115 U6.4.0+11974\n\nM555 X{(min(print_bed_max[0], first_layer_print_min[0] + 32) - 32)} Y{(max(0, first_layer_print_min[1]) - 4)} W{((min(print_bed_max[0], max(first_layer_print_min[0] + 32, first_layer_print_max[0])))) - ((min(print_bed_max[0], first_layer_print_min[0] + 32) - 32))} H{((first_layer_print_max[1])) - ((max(0, first_layer_print_min[1]) - 4))}\n\nG90 ; use absolute coordinates\nM83 ; extruder relative mode\n\nM140 S[first_layer_bed_temperature] ; set bed temp\nM104 T0 S{((filament_notes[0]=~/.*MBL160.*/) ? 160 : (filament_notes[0]=~/.*HT_MBL10.*/) ? (first_layer_temperature[0] - 10) : (filament_type[0] == \"PC\" or filament_type[0] == \"PA\") ? (first_layer_temperature[0] - 25) : (filament_type[0]=~/(FLEX|TPU|TPE)/) ? 210 : (filament_type[0]=~/.*PET.*/) ? 175 : 170)} ; set extruder temp for bed leveling\nM109 T0 R{((filament_notes[0]=~/.*MBL160.*/) ? 160 : (filament_notes[0]=~/.*HT_MBL10.*/) ? (first_layer_temperature[0] - 10) : (filament_type[0] == \"PC\" or filament_type[0] == \"PA\") ? (first_layer_temperature[0] - 25) : (filament_type[0]=~/(FLEX|TPU|TPE)/) ? 210 : (filament_type[0]=~/.*PET.*/) ? 175 : 170)} ; wait for temp\n\nM84 E ; turn off E motor\n\nG28 ; home all without mesh bed level\n\nG1 X42 Y-4 Z5 F4800\n\nM302 S155 ; lower cold extrusion limit to 155C\n\n{if filament_type[initial_tool]==\"FLEX\"}\nG1 E-4 F2400 ; retraction\n{else}\nG1 E-2 F2400 ; retraction\n{endif}\n\nM84 E ; turn off E motor\n\nG29 P9 X10 Y-4 W32 H4\n\n{if first_layer_bed_temperature[initial_tool]<=60}M106 S100{endif}\n\nG0 Z40 F10000\n\nM190 S[first_layer_bed_temperature] ; wait for bed temp\n\nM107\n\n;\n; MBL\n;\nM84 E ; turn off E motor\nG29 P1 ; invalidate mbl & probe print area\nG29 P1 X0 Y0 W50 H20 C ; probe near purge place\nG29 P3.2 ; interpolate mbl probes\nG29 P3.13 ; extrapolate mbl outside probe area\nG29 A ; activate mbl\n\n; prepare for purge\nM104 S{first_layer_temperature[0]}\nG0 X0 Y-4 Z15 F4800 ; move away and ready for the purge\nM109 S{first_layer_temperature[0]}\n\nG92 E0\nM569 S0 E ; set spreadcycle mode for extruder\n\n;\n; Extrude purge line\n;\nG92 E0 ; reset extruder position\nG1 E{(filament_type[0] == \"FLEX\" ? 4 : 2)} F2400 ; deretraction after the initial one before nozzle cleaning\nG0 E7 X15 Z0.2 F{(filament_type[0]=~/FLEX|TPU|TPE/ ? 225 : 500)} ; purge\nG0 X25 E4 F{(filament_type[0]=~/FLEX|TPU|TPE/ ? 190 : 500)} ; purge\nG0 X35 E4 F{(filament_type[0]=~/FLEX|TPU|TPE/ ? 190 : 650)} ; purge\nG0 X45 E4 F{(filament_type[0]=~/FLEX|TPU|TPE/ ? 190 : 800)} ; purge\nG0 X48 Z0.05 F8000 ; wipe, move close to the bed\nG0 X51 Z0.2 F8000 ; wipe, move quickly away from the bed\n\nG92 E0\nM221 S100 ; set flow to 100%",
+      "stuck_filament_detection": true,
+      "template_custom_gcode": "",
+      "thumbnails": "16x16/QOI,313x173/QOI,480x240/QOI,380x285/PNG",
+      "thumbnails_format": "PNG",
+      "toolchange_gcode": "",
+      "use_firmware_retraction": false,
+      "use_relative_e_distances": true,
+      "use_volumetric_e": false,
+      "used_filament_compensation": 0.95,
+      "variable_layer_height": true,
+      "z_offset": 0.0
+    },
+    "filament_settings": {
+      "bed_temperature": [
+        60
+      ],
+      "bridge_fan_speed": [
+        100
+      ],
+      "chamber_minimal_temperature": [
+        0
+      ],
+      "chamber_temperature": [
+        0
+      ],
+      "cooling": [
+        true
+      ],
+      "cooling_perimeter_transition_distance": [
+        10.0
+      ],
+      "cooling_slowdown_logic": [
+        "consistent_surface"
+      ],
+      "custom_parameters_filament": [
+        ""
+      ],
+      "disable_fan_first_layers": [
+        1
+      ],
+      "enable_dynamic_fan_speeds": [
+        true
+      ],
+      "end_filament_gcode": [
+        "; Filament-specific end gcode"
+      ],
+      "extrusion_multiplier": [
+        1.0
+      ],
+      "fan_always_on": [
+        true
+      ],
+      "fan_below_layer_time": [
+        17
+      ],
+      "filament_abrasive": [
+        false
+      ],
+      "filament_colour": [
+        ""
+      ],
+      "filament_cooling_final_speed": [
+        3.5
+      ],
+      "filament_cooling_initial_speed": [
+        10.0
+      ],
+      "filament_cooling_moves": [
+        2
+      ],
+      "filament_cost": [
+        27.99
+      ],
+      "filament_density": [
+        1.24
+      ],
+      "filament_diameter": [
+        1.75
+      ],
+      "filament_flush_speed": [
+        0.0
+      ],
+      "filament_flush_volume": [
+        0.0
+      ],
+      "filament_infill_max_crossing_speed": [
+        200.0
+      ],
+      "filament_infill_max_speed": [
+        0.0
+      ],
+      "filament_loading_speed": [
+        10.0
+      ],
+      "filament_loading_speed_start": [
+        50.0
+      ],
+      "filament_max_volumetric_speed": [
+        24.0
+      ],
+      "filament_minimal_purge_on_wipe_tower": [
+        15.0
+      ],
+      "filament_multitool_ramming": [
+        false
+      ],
+      "filament_multitool_ramming_flow": [
+        10.0
+      ],
+      "filament_multitool_ramming_volume": [
+        10.0
+      ],
+      "filament_notes": [
+        ""
+      ],
+      "filament_purge_multiplier": [
+        {
+          "value": 81.25,
+          "is_percent": true
+        }
+      ],
+      "filament_ramming_initial_delay": [
+        0.0
+      ],
+      "filament_ramming_parameters": [
+        "250 100 39.871 39.871| 0.05 39.9547 0.45 39.9547 0.95 39.9547 1.45 39.9547 1.95 39.9547 2.45 39.9547 2.95 39.9547 3.45 39.9547 3.95 39.9547 4.45 39.9547 4.95 39.9547"
+      ],
+      "filament_ramming_temperature_delta": [
+        0
+      ],
+      "filament_shrinkage_compensation_xy": [
+        {
+          "value": 0.0,
+          "is_percent": true
+        }
+      ],
+      "filament_shrinkage_compensation_z": [
+        {
+          "value": 0.0,
+          "is_percent": true
+        }
+      ],
+      "filament_soluble": [
+        false
+      ],
+      "filament_spool_weight": [
+        278.0
+      ],
+      "filament_stamping_distance": [
+        45.0
+      ],
+      "filament_stamping_loading_speed": [
+        29.0
+      ],
+      "filament_toolchange_delay": [
+        0.0
+      ],
+      "filament_type": [
+        "PLA"
+      ],
+      "filament_unloading_speed": [
+        40.0
+      ],
+      "filament_unloading_speed_start": [
+        30.0
+      ],
+      "filament_vendor": [
+        "Prusa Polymers"
+      ],
+      "first_layer_bed_temperature": [
+        60
+      ],
+      "first_layer_temperature": [
+        230
+      ],
+      "full_fan_speed_layer": [
+        3
+      ],
+      "idle_temperature": [
+        150
+      ],
+      "max_fan_speed": [
+        100
+      ],
+      "min_fan_speed": [
+        70
+      ],
+      "min_print_speed": [
+        20.0
+      ],
+      "overhang_fan_speed_0": [
+        100
+      ],
+      "overhang_fan_speed_1": [
+        100
+      ],
+      "overhang_fan_speed_2": [
+        0
+      ],
+      "overhang_fan_speed_3": [
+        0
+      ],
+      "pressure_advance": [
+        "enabled"
+      ],
+      "pressure_advance_value": [
+        0.036
+      ],
+      "slowdown_below_layer_time": [
+        6
+      ],
+      "start_filament_gcode": [
+        "M142 S36 ; set heatbreak target temp"
+      ],
+      "temperature": [
+        230
+      ],
+      "travel_max_lift": [
+        0.6
+      ],
+      "travel_ramping_lift": [
+        true
+      ],
+      "travel_slope": [
+        1.0
+      ]
+    },
+    "project_settings": {
+      "extruder_colour": [
+        "#FF8000"
+      ],
+      "wiping_volumes_matrix": [
+        0.0,
+        140.0,
+        140.0,
+        140.0,
+        140.0,
+        140.0,
+        0.0,
+        140.0,
+        140.0,
+        140.0,
+        140.0,
+        140.0,
+        0.0,
+        140.0,
+        140.0,
+        140.0,
+        140.0,
+        140.0,
+        0.0,
+        140.0,
+        140.0,
+        140.0,
+        140.0,
+        140.0,
+        0.0
+      ],
+      "wiping_volumes_use_custom_matrix": false
+    }
+  }
+}

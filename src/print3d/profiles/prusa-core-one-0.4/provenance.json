@@ -1,0 +1,13 @@
+{
+  "slicer": "prusa",
+  "profiles_version": "1.0.28",
+  "machine": "Prusa CORE One & One+ 0.4 HF",
+  "process": "0.20mm BALANCED @COREONE 0.4HF",
+  "filaments": [
+    "Prusament PLA @COREONE HF0.4@COREONE 0.4"
+  ],
+  "bed_type": "Satin steel sheet",
+  "print_keys": 228,
+  "printer_keys": 66,
+  "filament_keys": 68
+}

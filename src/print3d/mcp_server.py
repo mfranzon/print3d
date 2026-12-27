@@ -32,8 +32,9 @@ from print3d.printability import advise, analyze_mesh, analyze_slice, dfm_advice
 
 INSTRUCTIONS = """\
 print3d turns an idea, or a photo of an object, into a sliced project for the
-user's printer: a Bambu Lab X2D, P2S, X1 Carbon or A1 (via Bambu Studio), or an Elegoo Centauri
-Carbon or Centauri Carbon 2 (via ElegooSlicer). `printer` shows which one print3d
+user's printer: a Bambu Lab X2D, P2S, X1 Carbon or A1 (via Bambu Studio), an Elegoo Centauri
+Carbon or Centauri Carbon 2 (via ElegooSlicer), or a Prusa CORE One, MK4S or MINI+
+(via PrusaSlicer). `printer` shows which one print3d
 slices for, and switches. You write a Blender (bpy) model script; `make` runs it,
 checks the mesh against that printer, slices it and returns advice, each note with
 the fix to apply to the script. Iterate until no note is at `error`, then hand the
@@ -100,7 +101,7 @@ def _with_images(payload: dict[str, Any], paths: list[str | None]) -> list[Any]:
 
 @tool(read_only=True)
 def doctor() -> str:
-    """Check Blender and the printer's slicer (Bambu Studio or ElegooSlicer) before writing a model.
+    """Check Blender and the printer's slicer (Bambu Studio, ElegooSlicer or PrusaSlicer) before writing a model.
 
     Studio is ready when found; version detection never blocks readiness.
     Windows/macOS read metadata without launching Studio; Linux probes --help.
@@ -187,8 +188,8 @@ def fits(
 def printer(choose: str | None = None) -> str:
     """The printer print3d slices for: build volume, nozzles, slicer, presets, and the others it has.
 
-    Pass `choose` (e.g. "p2s-0.4", "x2d-0.4", "x1c-0.4", "a1-0.4" or "elegoo-cc-0.4") to switch; the choice is saved for every later
-    job and rerun. Only switch when the user asks for a different printer.
+    Pass `choose` (e.g. "p2s-0.4", "x2d-0.4", "x1c-0.4", "a1-0.4", "elegoo-cc-0.4" or "prusa-core-one-0.4")
+    to switch; the choice is saved for every later job and rerun. Only switch when the user asks for a different printer.
     """
     return _json(printers.choose_printer(choose) if choose else printers.status())
 
@@ -342,7 +343,7 @@ def view(slug: str) -> str:
 
 @tool(read_only=True)
 def check(mesh: str, project: str | None = None) -> str:
-    """Structural validity and printability of an STL, and its sliced .gcode.3mf when given."""
+    """Structural validity and printability of an STL, and its sliced .gcode.3mf or .gcode when given."""
     dfm = check_mesh(Path(mesh))
     mesh_metrics = analyze_mesh(Path(mesh))
     slice_metrics = analyze_slice(Path(project)) if project else None

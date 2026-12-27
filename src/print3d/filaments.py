@@ -9,6 +9,7 @@ every colour after the first is such a swap, through the AMS.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -91,3 +92,25 @@ def colour_filament(base: Path, colour: str, out_dir: Path) -> Path:
 def job_filaments(base: Path, colours: list[str], out_dir: Path) -> list[Path]:
     """One filament per colour, in order. The colour list is already de-duplicated."""
     return [colour_filament(base, colour, out_dir) for colour in colours]
+
+
+def prusa_coloured_config(profiles_dir: Path, colours: list[str], out_dir: Path) -> Path:
+    """Copy a PrusaSlicer pinned config with filament/extruder colour updated."""
+    source = profiles_dir / "config.json"
+    if not source.is_file():
+        raise FilamentError(f"No PrusaSlicer config.json in {profiles_dir}")
+    hexes = [colour_hex(colour) for colour in colours] or [colour_hex(DEFAULT_COLOUR)]
+    slug = "-".join(h.lstrip("#").lower() for h in hexes[:4])
+    if len(hexes) > 4:
+        digest = hashlib.sha1(",".join(hexes).encode("ascii")).hexdigest()[:8]
+        slug = f"{slug}-{digest}"
+    data = json.loads(source.read_text(encoding="utf-8"))
+    cfg = data.setdefault("configuration", {})
+    for section, key in (("filament_settings", "filament_colour"), ("project_settings", "extruder_colour")):
+        settings = cfg.setdefault(section, {})
+        count = max(1, len(settings.get(key) or [1]))
+        settings[key] = [hexes[i % len(hexes)] for i in range(count)]
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path = out_dir / f"prusa-{slug}.json"
+    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    return path

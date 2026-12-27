@@ -21,7 +21,19 @@ from pathlib import Path
 from typing import Any
 
 from print3d.dfm import DfmReport, read_stl
-from print3d.project import read_plate_gcode, slice_info_weight_g
+from print3d.project import (
+    CONFIG_BEGIN_MARKERS,
+    CONFIG_END_MARKERS,
+    FILAMENT_G_RE,
+    LAYER_RE,
+    ORCA_TIME_RE,
+    SILENT_TIME_RE,
+    TIME_RE,
+    TOTAL_FILAMENT_G_RE,
+    _sum_floats,
+    read_plate_gcode,
+    slice_info_weight_g,
+)
 
 # Slope measured from the horizontal plane: 0 deg is a flat ceiling, 90 deg a
 # vertical wall. The classic 45 deg rule is the default.
@@ -40,12 +52,6 @@ LAYER_GROWTH_WARN = 2.0
 
 MOVE_RE = re.compile(r"^G[0-3]\b(.*)$")
 AXIS_RE = re.compile(r"([XYZEF])(-?\d*\.?\d+)")
-TIME_RE = re.compile(r"total estimated time:\s*(.+?)\s*$", re.IGNORECASE)
-ORCA_TIME_RE = re.compile(
-    r";?\s*estimated printing time \((?:normal|quiet) mode\)\s*=\s*(.+?)\s*$", re.IGNORECASE
-)
-WEIGHT_RE = re.compile(r"total filament weight \[g\]\s*[:=]\s*([0-9.]+)", re.IGNORECASE)
-LAYERS_RE = re.compile(r"total layer number:\s*(\d+)", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -147,14 +153,17 @@ def analyze_slice(project: Path, plate: int = 1) -> dict[str, Any]:
     """Per-layer material from the gcode. No feature comments needed."""
     gcode = read_plate_gcode(project, plate)
     # Bambu Studio writes the settings block at the top, ending at
-    # CONFIG_BLOCK_END. ElegooSlicer (Orca lineage) writes the same block at
-    # the bottom, after the gcode, so the moves and summary lines sit before
-    # CONFIG_BLOCK_START. One pass collects both: summary comments are read
-    # only outside the block, so a setting can never pose as the summary, and
-    # moves are read everywhere, so a block left unclosed cannot hide them.
+    # CONFIG_BLOCK_END. ElegooSlicer (Orca lineage) writes CONFIG_BLOCK at the
+    # bottom, and PrusaSlicer writes prusaslicer_json_config / prusaslicer_config
+    # blocks at the bottom. One pass handles all three: summary comments are
+    # read only outside config blocks, so a setting can never pose as a summary,
+    # and moves are read everywhere, so an unclosed block cannot hide them.
     estimated_time = None
-    weight_g = None
+    silent_time = None
+    total_weight_g = None
+    filament_weight_g = None
     layer_count = None
+    layer_changes = 0
     relative_e = True
     current_z = 0.0
     last_e = 0.0
@@ -165,28 +174,38 @@ def analyze_slice(project: Path, plate: int = 1) -> dict[str, Any]:
         stripped = raw.strip()
         if not stripped:
             continue
-        first = stripped[0]
-        if "CONFIG_BLOCK_START" in stripped:
-            in_block = True
-            continue
-        if "CONFIG_BLOCK_END" in stripped:
-            in_block = False
-            continue
-        if first == ";":
+        if stripped[0] == ";":
+            if any(marker in stripped for marker in CONFIG_BEGIN_MARKERS):
+                in_block = True
+                continue
+            if any(marker in stripped for marker in CONFIG_END_MARKERS):
+                in_block = False
+                continue
             if in_block:
+                continue
+            if stripped == ";LAYER_CHANGE":
+                layer_changes += 1
                 continue
             if estimated_time is None:
                 match = TIME_RE.search(stripped) or ORCA_TIME_RE.search(stripped)
                 if match:
                     estimated_time = match.group(1).rstrip(";").strip()
-            if weight_g is None:
-                match = WEIGHT_RE.search(stripped)
+            if silent_time is None:
+                match = SILENT_TIME_RE.search(stripped)
                 if match:
-                    weight_g = float(match.group(1))
+                    silent_time = match.group(1).rstrip(";").strip()
+            if total_weight_g is None:
+                match = TOTAL_FILAMENT_G_RE.search(stripped)
+                if match:
+                    total_weight_g = float(match.group(1))
+            if filament_weight_g is None:
+                match = FILAMENT_G_RE.search(stripped)
+                if match:
+                    filament_weight_g = _sum_floats(match.group(1))
             if layer_count is None:
-                match = LAYERS_RE.search(stripped)
+                match = LAYER_RE.search(stripped)
                 if match:
-                    layer_count = int(match.group(1))
+                    layer_count = int(match.group(1) or match.group(2))
             continue
         if stripped.startswith("M83"):
             relative_e = True
@@ -221,6 +240,8 @@ def analyze_slice(project: Path, plate: int = 1) -> dict[str, Any]:
             growth = amounts[index] / previous
             growth_z = layers[index]["z"]
 
+    estimated_time = estimated_time or silent_time
+    weight_g = total_weight_g if total_weight_g is not None else filament_weight_g
     if weight_g is None:
         # Orca-lineage slicers put the weight in slice_info, not the gcode header.
         weight_g = slice_info_weight_g(project, plate)
@@ -230,7 +251,7 @@ def analyze_slice(project: Path, plate: int = 1) -> dict[str, Any]:
         "estimated_time": estimated_time,
         "estimated_minutes": _minutes(estimated_time),
         "filament_g": weight_g,
-        "layer_count": layer_count or len(layers),
+        "layer_count": layer_count or layer_changes or len(layers),
         "printed_layers": len(layers),
         "max_z_mm": max((layer["z"] for layer in layers), default=0.0),
         "first_layer_mm": amounts[0] if amounts else 0.0,
