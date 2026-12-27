@@ -56,7 +56,7 @@ itself, so there is no Hermes config to edit.
 Start a new session afterwards. `hermes plugins update print3d` updates both;
 `hermes plugins remove print3d` removes both.
 
-Explicit `BLENDER_BIN`, `ELEGOO_SLICER_BIN` and `BAMBU_STUDIO_BIN` paths take
+Explicit `BLENDER_BIN`, `SOLIDCRAFT_CLI_BIN`, `ELEGOO_SLICER_BIN` and `BAMBU_STUDIO_BIN` paths take
 precedence, followed by executables on `PATH`. On macOS, Blender and the
 slicers are also found in `/Applications`. On Windows, print3d checks the
 Program Files directories for `Blender Foundation/Blender <version>/blender.exe`,
@@ -160,8 +160,29 @@ report no error, on octagons and other regular outlines
 ([#928](https://github.com/wrong-nebula/sculta/issues/928)). The mesh checks do
 not catch that, so every Sculta run warns you to compare the size it made with
 what you asked for.
-Several parts, colours and fits need Blender, and so do the hand-off renders and
-the Hermes install.
+Several parts, colours and fits need Blender or SolidCraft. The hand-off renders
+of a Sculta part, and the Hermes install, need Blender.
+
+## SolidCraft, an optional CAD engine
+
+Blender stays the default modelling engine. For parametric B-rep parts and
+multi-body assemblies you can opt in to [SolidCraft](https://solidcraft.io)
+(`solidcraft-cli`) instead:
+
+```bash
+print3d make "a 40mm drawer knob" --engine solidcraft       # writes model.json
+print3d make "a 40mm drawer knob" --param "height=18 mm"    # override a parameter
+```
+
+A job with `model.json` or `model.sc` picks SolidCraft up automatically on
+later runs (or set `PRINT3D_CAD=solidcraft` as the default for new jobs).
+Install
+[`solidcraft-cli`](https://github.com/tangency-labs/solidcraft/releases) on `PATH` (`~/.local/bin/solidcraft-cli` is checked
+automatically) or set `SOLIDCRAFT_CLI_BIN`. SolidCraft models export per-body
+STLs, render headless PNG snapshots for `handoff`, and run the full downstream
+DFM, printability, viewer, and slicing pipeline without Blender installed.
+`doctor` reports `solidcraft` as an optional dependency when found (or when
+`SOLIDCRAFT_CLI_BIN` is set). See `skills/print3d/references/solidcraft.md`.
 
 ## What it runs and reaches
 
@@ -173,7 +194,9 @@ the Hermes install.
   files (`make`, `fit_coupon`, `handoff`, `measure_*`, `fits` with values);
   the read-only tools run without asking. Sculta, if you opt in, is one more
   child process; its scripts are not Python, and `load()` reads only the folder
-  the script is in.
+  the script is in. SolidCraft, if you opt in, is another child process; its
+  scripts are not Python either, but their file commands read and write with your
+  user's permissions.
 - **Files:** jobs are written to `~/print3d/jobs` (or `$PRINT3D_JOBS`), and
   print3d reads the photos you point it at. Your printer clearances are saved in
   `~/print3d/fits.json`, the printer you chose in `~/print3d/printer.json`.
@@ -243,7 +266,7 @@ fill in and run again.
 | `make "<prompt>"` | Model, check and slice; writes `jobs/<slug>/` |
 | `view <slug>` | Rebuild `jobs/<slug>/view.html`, the part in 3D |
 | `handoff <slug>` | Print sheet, renders, the `.3mf` and an STL per part, in `jobs/<slug>/handoff/` |
-| `model script.py out.stl` | Run a Blender script to an STL |
+| `model script out.stl` | Run a Blender (`.py`) or SolidCraft (`.json`/`.sc`) script to an STL |
 | `slice model.stl` | Check and slice an existing mesh |
 | `check model.stl` | Structural mesh and printability checks |
 | `inspect job.gcode.3mf` | Time, filament and layers of a sliced job |

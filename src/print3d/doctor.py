@@ -14,6 +14,7 @@ from print3d.app_version import macos_bundle_version, windows_file_version
 from print3d.blender import BlenderError, find_blender
 from print3d.printers import printer_info
 from print3d.sculta import SCULTA_ENV, ScultaError, find_sculta, require_version
+from print3d.solidcraft import SOLIDCRAFT_ENV, SolidCraftError, find_solidcraft, solidcraft_version
 from print3d.studio import StudioError, find_slicer
 
 PROBE_TIMEOUT = 5
@@ -48,6 +49,26 @@ def discover_dependencies() -> dict[str, dict[str, Any]]:
         if os.environ.get(SCULTA_ENV, "").strip():
             checks["sculta"] = {"path": None, "version": None, "ready": False, "status": "missing",
                                 "optional": True, "message": str(exc)}
+    # Opt-in engine: only listed when installed or explicitly requested via SOLIDCRAFT_CLI_BIN.
+    try:
+        checks["solidcraft"] = {
+            "path": str(find_solidcraft()),
+            "version": None,
+            "ready": True,
+            "status": "available",
+            "optional": True,
+            "message": "Executable found.",
+        }
+    except SolidCraftError as exc:
+        if os.environ.get(SOLIDCRAFT_ENV, "").strip():
+            checks["solidcraft"] = {
+                "path": None,
+                "version": None,
+                "ready": False,
+                "status": "missing",
+                "optional": True,
+                "message": str(exc),
+            }
     return checks
 
 
@@ -56,6 +77,18 @@ def _check_sculta(check: dict[str, Any]) -> None:
         check.update(version=require_version(Path(check["path"])), message="Dependency probe succeeded.")
     except ScultaError as exc:
         check.update(status="unavailable", ready=False, message=str(exc))
+
+
+def _check_solidcraft(check: dict[str, Any]) -> None:
+    try:
+        version = solidcraft_version(Path(check["path"]))
+    except SolidCraftError as exc:
+        check.update(status="unavailable", ready=False, message=str(exc))
+        return
+    check.update(
+        version=version,
+        message="Dependency probe succeeded." if version else "Dependency probe succeeded; version unknown.",
+    )
 
 
 def _probe(binary: str, flag: str) -> subprocess.CompletedProcess:
@@ -84,6 +117,9 @@ def dependency_status() -> dict[str, Any]:
             continue
         if name == "sculta":
             _check_sculta(check)
+            continue
+        if name == "solidcraft":
+            _check_solidcraft(check)
             continue
         # Studio readiness is discovery-based. Its GUI startup/help behavior
         # must not prevent modelling; the version probe is informational only.

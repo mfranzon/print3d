@@ -53,3 +53,10 @@ def own_printer_choice(tmp_path: Path, monkeypatch) -> Path:
     path = tmp_path / "printer-choice" / "printer.json"
     monkeypatch.setattr(printers, "choice_path", lambda: path)
     return path
+
+
+@pytest.fixture(autouse=True)
+def isolate_cad_env(monkeypatch) -> None:
+    """Keep host PRINT3D_CAD / SOLIDCRAFT_CLI_BIN settings out of unit tests."""
+    monkeypatch.delenv("PRINT3D_CAD", raising=False)
+    monkeypatch.delenv("SOLIDCRAFT_CLI_BIN", raising=False)
