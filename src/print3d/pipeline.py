@@ -37,6 +37,8 @@ from print3d.printability import (
     worst_severity,
 )
 from print3d.project import extract_plate_png, inspect_project
+from print3d.sculta import SUFFIX as SCULTA_SUFFIX
+from print3d.sculta import ScultaError, run_sculta_script, scaffold_sculta, size_advice
 from print3d.solidcraft import (
     DEFAULT_DESIGN as SOLIDCRAFT_DESIGN,
     DEFAULT_SCRIPT as SOLIDCRAFT_SCRIPT,
@@ -51,7 +53,14 @@ from print3d.viewer import build_viewer
 
 MODEL_SCRIPT = "model.py"
 CAD_ENV = "PRINT3D_CAD"
-ENGINES = ("blender", "solidcraft")
+SCULTA_SCRIPT = "model.sculta"
+ENGINES = ("blender", "sculta", "solidcraft")
+# The files a job's model can be in, by engine.
+JOB_SCRIPTS = {
+    "blender": (MODEL_SCRIPT,),
+    "sculta": (SCULTA_SCRIPT,),
+    "solidcraft": (SOLIDCRAFT_SCRIPT, SOLIDCRAFT_DESIGN),
+}
 HISTORY = "history.jsonl"
 
 
@@ -72,7 +81,10 @@ def _model_params(brief: PrintBrief) -> dict[str, Any]:
 
 
 def script_engine(script: Path) -> str:
-    return "solidcraft" if script.suffix.lower() in SOLIDCRAFT_SUFFIXES else "blender"
+    suffix = script.suffix.lower()
+    if suffix == SCULTA_SUFFIX:
+        return "sculta"
+    return "solidcraft" if suffix in SOLIDCRAFT_SUFFIXES else "blender"
 
 
 def _default_engine() -> str:
@@ -84,68 +96,54 @@ def _default_engine() -> str:
     return env
 
 
-def _resolve_script(
-    brief: PrintBrief, job_dir: Path, script: Path | None, engine: str | None = None
-) -> Path:
+def _resolve_script(brief: PrintBrief, job_dir: Path, script: Path | None, engine: str | None = None) -> Path:
     if engine is not None and engine not in ENGINES:
         raise PipelineError(f"engine {engine!r}: use one of {', '.join(ENGINES)}")
     if script is not None:
-        detected = script_engine(script)
-        if engine is not None and engine != detected:
-            raise PipelineError(f"{script.name} is a {detected} script, not {engine}.")
+        if engine is not None and engine != script_engine(script):
+            raise PipelineError(f"{script.name} is a {script_engine(script)} script, not {engine}.")
         resolved = script.expanduser().resolve()
         if not resolved.is_file():
             raise PipelineError(f"Model script does not exist: {resolved}")
         return resolved
-
-    in_blender = job_dir / MODEL_SCRIPT
-    in_solidcraft_json = job_dir / SOLIDCRAFT_SCRIPT
-    in_solidcraft_sc = job_dir / SOLIDCRAFT_DESIGN
-    solidcraft_candidates = [p for p in (in_solidcraft_json, in_solidcraft_sc) if p.is_file()]
-
+    present = {
+        name: found for name, files in JOB_SCRIPTS.items()
+        if (found := [job_dir / file for file in files if (job_dir / file).is_file()])
+    }
     if engine is None:
-        if in_blender.is_file() and solidcraft_candidates:
+        if len(present) > 1:
+            names = " and ".join(found[0].name for found in present.values())
             raise PipelineError(
-                f"{job_dir} has both {MODEL_SCRIPT} and {solidcraft_candidates[0].name}: "
-                f"say which with the engine option ({' or '.join(ENGINES)}), or move one away."
+                f"{job_dir} has both {names}: say which with the engine option "
+                f"({' or '.join(present)}), or move one away."
             )
-        if len(solidcraft_candidates) > 1:
+        engine = next(iter(present), None) or _default_engine()
+    if found := present.get(engine):
+        if len(found) > 1:
             raise PipelineError(
-                f"{job_dir} has both {in_solidcraft_json.name} and {in_solidcraft_sc.name}: "
+                f"{job_dir} has both {' and '.join(path.name for path in found)}: "
                 "pass --script to pick one, or move one away."
             )
-        if solidcraft_candidates:
-            return solidcraft_candidates[0]
-        if in_blender.is_file():
-            return in_blender
-        engine = _default_engine()
+        return found[0]
 
-    if engine == "solidcraft":
-        if len(solidcraft_candidates) > 1:
-            raise PipelineError(
-                f"{job_dir} has both {in_solidcraft_json.name} and {in_solidcraft_sc.name}: "
-                "pass --script to pick one, or move one away."
-            )
-        if solidcraft_candidates:
-            return solidcraft_candidates[0]
-        size = brief.target_size_mm or (40.0, 40.0, 40.0)
-        scaffold_solidcraft(in_solidcraft_json, prompt=brief.prompt, slug=brief.slug, size=size)
+    in_job = job_dir / JOB_SCRIPTS[engine][0]
+    size = brief.target_size_mm or (40.0, 40.0, 40.0)
+    if engine == "sculta":
+        scaffold_sculta(in_job, prompt=brief.prompt, size=size)
         raise PipelineError(
-            f"No model yet. A starter SolidCraft script is at {in_solidcraft_json} - edit the "
+            f"No model yet. A starter script is at {in_job} - write the part in it "
+            "(Sculta, units are mm) and run again. See the skill's references/sculta.md."
+        )
+    if engine == "solidcraft":
+        scaffold_solidcraft(in_job, prompt=brief.prompt, slug=brief.slug, size=size)
+        raise PipelineError(
+            f"No model yet. A starter SolidCraft script is at {in_job} - edit the "
             "parametric commands and run again, or pass --script/--mesh. "
             "See the skill's references/solidcraft.md."
         )
-
-    if in_blender.is_file():
-        return in_blender
-    scaffold_script(
-        in_blender,
-        prompt=brief.prompt,
-        slug=brief.slug,
-        size=brief.target_size_mm or (40.0, 40.0, 40.0),
-    )
+    scaffold_script(in_job, prompt=brief.prompt, slug=brief.slug, size=size)
     raise PipelineError(
-        f"No model yet. A starter script is at {in_blender} - write the part in it "
+        f"No model yet. A starter script is at {in_job} - write the part in it "
         "(bpy, 1 unit = 1 mm) and run again, or pass --script/--mesh. "
         "See examples/nameplate.py."
     )
@@ -184,14 +182,8 @@ def run_job(
     _save_report(job_dir, report)
     try:
         result = _run_job(
-            brief,
-            job_dir,
-            report,
-            script=script,
-            mesh=mesh,
-            engine=engine,
-            param_overrides=param_overrides,
-            execute=execute,
+            brief, job_dir, report, script=script, mesh=mesh, engine=engine,
+            param_overrides=param_overrides, execute=execute,
             profiles=profiles_dir or default_profiles_dir(),
         )
     except Exception as exc:
@@ -234,9 +226,9 @@ def _run_job(
     # 1-2. Model.
     if mesh is not None:
         if engine is not None:
-            raise PipelineError("--engine cannot be used together with --mesh.")
+            raise PipelineError("--mesh skips modelling, so it cannot be combined with --engine.")
         if param_overrides:
-            raise PipelineError("--param overrides cannot be used together with --mesh.")
+            raise PipelineError("--mesh skips modelling, so it cannot be combined with --param.")
         mesh_path = mesh.expanduser().resolve()
         if not mesh_path.is_file():
             raise PipelineError(f"Mesh does not exist: {mesh_path}")
@@ -260,14 +252,13 @@ def _run_job(
         try:
             if active_engine == "solidcraft":
                 report["model"] = run_solidcraft_script(
-                    model_script,
-                    mesh_path,
-                    params=model_params,
-                    param_overrides=param_overrides,
+                    model_script, mesh_path, params=model_params, param_overrides=param_overrides
                 )
+            elif active_engine == "sculta":
+                report["model"] = run_sculta_script(model_script, mesh_path, params=model_params)
             else:
                 report["model"] = run_model_script(model_script, mesh_path, params=model_params)
-        except (BlenderError, SolidCraftError) as exc:
+        except (BlenderError, ScultaError, SolidCraftError) as exc:
             raise PipelineError(str(exc)) from exc
         report["model"]["source"] = active_engine
 
@@ -282,7 +273,9 @@ def _run_job(
     likeness = check_likeness(mesh_path, spec, job_dir / "likeness")
     if likeness:
         report["likeness"] = likeness
-    likeness_notes = likeness_advice(likeness)
+    extra_notes = likeness_advice(likeness)
+    if report["model"]["source"] == "sculta":
+        extra_notes.append(size_advice(report["model"]["size_mm"]))
 
     request = SliceRequest(
         input_mesh=mesh_path,
@@ -307,7 +300,7 @@ def _run_job(
 
     if not execute:
         report["status"] = "dry_run"
-        notes = advise(mesh_metrics, extra=likeness_notes)
+        notes = advise(mesh_metrics, extra=extra_notes)
         report["advice"] = [note.as_dict() for note in notes]
         report["severity"] = worst_severity(notes)
         return report
@@ -318,7 +311,7 @@ def _run_job(
     inspection = inspect_project(project)
     png = extract_plate_png(project, job_dir / "slice" / f"{brief.slug}_plate.png")
     slice_metrics = analyze_slice(project)
-    notes = advise(mesh_metrics, slice_metrics, extra=likeness_notes)
+    notes = advise(mesh_metrics, slice_metrics, extra=extra_notes)
     severity = worst_severity(notes)
 
     report.update(

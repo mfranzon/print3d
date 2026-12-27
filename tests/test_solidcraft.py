@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -10,7 +11,15 @@ from pathlib import Path
 import pytest
 
 from print3d import cli, dfm, doctor, handoff, mcp_server, pipeline, solidcraft
+from print3d.fits import DEFAULT_CLEARANCE_MM, fit_advice
 from print3d.mcp_server import guide
+
+try:
+    # Read at import: conftest clears SOLIDCRAFT_CLI_BIN for each test.
+    LIVE_BIN = solidcraft.find_solidcraft()
+except solidcraft.SolidCraftError:
+    LIVE_BIN = None
+live = pytest.mark.skipif(LIVE_BIN is None, reason="solidcraft-cli is not installed")
 
 
 def _make_exec(path: Path) -> Path:
@@ -460,7 +469,8 @@ def test_run_solidcraft_multibody_exports_per_body_stls_with_rotation_raw_names_
     tris = dfm.read_stl(Path(report["parts"][1]["print_stl"]))
     assert min(v[2] for t in tris for v in t) == pytest.approx(0.0, abs=1e-4)
     assert report["fits"] == [
-        {"a": "Back_Shell", "b": "Front_Shell", "contact": False, "clearance_mm": 0.2, "interference_mm": 0.0}
+        {"a": "Back_Shell", "b": "Front_Shell", "contact": False, "clearance_mm": 0.2, "interference_mm": 0.0,
+         "nested": False}
     ]
 
 
@@ -678,9 +688,9 @@ def test_pipeline_env_sc_and_mesh_guards(tmp_path, monkeypatch, cube_stl):
         pipeline.run_job("blender param", script=py_script, param_overrides={"w": "10 mm"}, execute=True, jobs_dir=jobs_dir)
 
     # --mesh rejects --engine and --param.
-    with pytest.raises(pipeline.PipelineError, match="--engine cannot be used together with --mesh"):
+    with pytest.raises(pipeline.PipelineError, match="cannot be combined with --engine"):
         pipeline.run_job("mesh engine", mesh=cube_stl, engine="solidcraft", execute=False, jobs_dir=jobs_dir)
-    with pytest.raises(pipeline.PipelineError, match="--param overrides cannot be used together with --mesh"):
+    with pytest.raises(pipeline.PipelineError, match="cannot be combined with --param"):
         pipeline.run_job("mesh param", mesh=cube_stl, param_overrides={"w": "10 mm"}, execute=False, jobs_dir=jobs_dir)
 
 
@@ -778,3 +788,75 @@ def test_cli_make_model_and_mcp_solidcraft_and_guide(tmp_path, monkeypatch, caps
     mcp_server.make("mcp part", engine="solidcraft", param_overrides={"wall": "2.4 mm"}, dry_run=True)
     assert mcp_called["engine"] == "solidcraft"
     assert mcp_called["param_overrides"] == {"wall": "2.4 mm"}
+
+
+def test_a_nested_fit_says_it_was_not_measured():
+    pair = {"a": "box", "b": "lid", "contact": False, "clearance_mm": None, "interference_mm": 0.0, "nested": True}
+    (note,) = fit_advice([pair], [{"a": "box", "b": "lid", "kind": "slide"}], DEFAULT_CLEARANCE_MM)
+    assert note.severity == "warn" and "cannot measure" in note.message
+    assert "0.20 mm" in note.fix
+
+
+def test_three_engines_in_one_job_ask_which(tmp_path):
+    job = tmp_path / "test_cube"
+    job.mkdir()
+    for name in ("model.sculta", "model.json"):
+        (job / name).write_text("{}", encoding="utf-8")
+    with pytest.raises(pipeline.PipelineError, match="both model.sculta and model.json.*sculta or solidcraft"):
+        pipeline.run_job("test cube", execute=False, jobs_dir=tmp_path)
+
+
+def _block(sketch: str, body: str, x: float, size: float, height: str) -> list[dict]:
+    return [
+        {"command": "sketch.create", "params": {"plane": "XY", "name": sketch}},
+        {"command": "sketch.rectangle.two_point", "params": {"p0": [x, 0], "p1": [x + size, size]}},
+        {"command": "sketch.finish", "params": {}},
+        {"command": "solid.extrude",
+         "params": {"sketch": sketch, "distance": height, "operation": "new", "body_name": body}},
+    ]
+
+
+@live
+def test_live_scaffold_params_and_native_design(tmp_path):
+    script = solidcraft.scaffold_solidcraft(tmp_path / "model.json", prompt="a block", slug="block", size=(40, 20, 10))
+    out = tmp_path / "mesh" / "block.stl"
+    result = solidcraft.run_solidcraft_script(script, out, binary=LIVE_BIN)
+    assert result["size_mm"] == pytest.approx([40, 20, 10])
+    assert result["volume_mm3"] == pytest.approx(8000)
+    assert dfm.inspect_mesh(out).manifold and dfm.inspect_mesh(out).bbox_min[2] == 0
+    taller = solidcraft.run_solidcraft_script(script, out, param_overrides={"height": "18 mm"}, binary=LIVE_BIN)
+    assert taller["size_mm"] == pytest.approx([40, 20, 18])
+    again = solidcraft.run_solidcraft_script(Path(taller["design"]), tmp_path / "again.stl", binary=LIVE_BIN)
+    assert again["size_mm"] == pytest.approx([40, 20, 18])
+    with pytest.raises(solidcraft.SolidCraftError, match="bogus"):
+        solidcraft.run_solidcraft_script(script, out, param_overrides={"bogus": "1 mm"}, binary=LIVE_BIN)
+
+
+@live
+def test_live_bodies_become_parts_and_render(tmp_path):
+    script = tmp_path / "pair.json"
+    script.write_text(json.dumps({
+        "print3d": {"parts": {"Left Block": {"color": "red"}, "Right": {"rotate": [90, 0, 0]}},
+                    "fits": [{"a": "Left Block", "b": "Right", "kind": "slide"}]},
+        "commands": _block("S1", "Left Block", 0, 10, "10") + _block("S2", "Right", 10.2, 20, "5"),
+    }), encoding="utf-8")
+    result = solidcraft.run_solidcraft_script(script, tmp_path / "mesh" / "pair.stl", binary=LIVE_BIN)
+    sizes = {part["name"]: part["print_size_mm"] for part in result["parts"]}
+    assert sizes["Left_Block"] == pytest.approx([10, 10, 10], abs=1e-4)
+    assert sizes["Right"] == pytest.approx([20, 5, 20], abs=1e-4)
+    assert result["fits"][0]["clearance_mm"] == pytest.approx(0.2)
+    png = solidcraft.render_solidcraft_snapshot(
+        Path(result["design"]), tmp_path / "a.png", body_colors={"Left Block": "#ff0000"}, binary=LIVE_BIN
+    )
+    assert png.read_bytes().startswith(b"\x89PNG")
+
+
+@live
+def test_live_the_guide_example_builds(tmp_path):
+    example = next(
+        json.loads(block) for block in re.findall(r"```json\n(.*?)```", guide("solidcraft"), re.S) if "outer_dia" in block
+    )
+    script = tmp_path / "knob.json"
+    script.write_text(json.dumps(example), encoding="utf-8")
+    result = solidcraft.run_solidcraft_script(script, tmp_path / "knob.stl", binary=LIVE_BIN)
+    assert result["size_mm"] == pytest.approx([40, 40, 12], abs=0.05)

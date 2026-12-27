@@ -128,6 +128,17 @@ def fit_advice(
                     part=pair["a"],
                 )
             )
+        elif verdict == "unmeasured" and pair.get("nested"):
+            notes.append(
+                Advice(
+                    "fit",
+                    "warn",
+                    f"{names} are declared a {kind} fit, but one sits inside the other's bounding box, "
+                    "so this engine cannot measure the gap or tell whether they collide.",
+                    f"Check in the model that they clear by {target:.2f} mm per side. This note stays.",
+                    part=pair["a"],
+                )
+            )
         elif verdict == "unmeasured":
             notes.append(
                 Advice(

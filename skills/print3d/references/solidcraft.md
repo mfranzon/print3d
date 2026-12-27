@@ -17,7 +17,8 @@ runs without requiring Blender.
 
 ## Setup
 
-Install `solidcraft-cli` on `PATH` (for example `~/.local/bin/solidcraft-cli`)
+Install `solidcraft-cli` from <https://github.com/tangency-labs/solidcraft/releases>
+(tested with 0.65.0 and 0.75.0) on `PATH` (for example `~/.local/bin/solidcraft-cli`)
 or point `SOLIDCRAFT_CLI_BIN` at it. `print3d doctor` lists `solidcraft` when
 found (or when `SOLIDCRAFT_CLI_BIN` is set), without changing `ready` for
 Blender-only users. On Blender-less setups, top-level `ready` still requires
@@ -71,7 +72,8 @@ Blender and a slicer—check `dependencies.solidcraft.ready` for SolidCraft.
   Use `"rotate": [rx, ry, rz]` (degrees, XYZ) when a body is modelled assembled
   but should print flipped flat on the bed. `print3d.fits` checks bounding-box
   proximity between bodies; nested enclosures with overlapping bounding boxes
-  are reported unmeasured rather than falsely flagged as tight.
+  carry a warning that the gap was not measured: a collision between them is not
+  detected either, so check the clearance in the model.
 
 ## Discovering SolidCraft commands
 

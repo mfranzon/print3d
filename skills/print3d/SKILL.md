@@ -82,6 +82,10 @@ Replace the scaffold's body with the real part. The contract:
 the bpy recipes, the gotchas that cost an iteration, and the move each check
 asks for.
 
+**Sculta instead of Blender.** Only when the user asks for it, and only for a
+single part: `print3d make "<prompt>" --engine sculta` scaffolds `model.sculta`.
+Read `references/sculta.md` first; the contract above is Blender's.
+
 **SolidCraft instead of Blender.** When the user asks for SolidCraft or passes
 a `.json` / `.sc` design: `print3d make "<prompt>" --engine solidcraft`
 scaffolds `model.json` and supports `--param NAME=EXPR` overrides without

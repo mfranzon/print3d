@@ -23,6 +23,7 @@ from print3d.photo import grid, meet
 from print3d.pipeline import ENGINES, _model_params, run_job, script_engine
 from print3d.printability import advise, analyze_mesh, analyze_slice, dfm_advice, worst_severity
 from print3d.project import inspect_project
+from print3d.sculta import run_sculta_script
 from print3d.solidcraft import parse_param_overrides, run_solidcraft_script
 from print3d.studio import SliceRequest, slice_plan
 from print3d.viewer import build_viewer
@@ -54,12 +55,16 @@ def cmd_model(args: argparse.Namespace) -> int:
         params = {**_model_params(parse_brief(args.prompt)), **params}
     script = Path(args.script)
     overrides = parse_param_overrides(args.param) if args.param else None
-    if script_engine(script) == "solidcraft":
-        _print_json(run_solidcraft_script(script, Path(args.out), params=params, param_overrides=overrides))
+    engine = script_engine(script)
+    if overrides and engine != "solidcraft":
+        raise ValueError("--param overrides are only supported for the solidcraft engine (.json / .sc scripts).")
+    if engine == "solidcraft":
+        report = run_solidcraft_script(script, Path(args.out), params=params, param_overrides=overrides)
+    elif engine == "sculta":
+        report = run_sculta_script(script, Path(args.out), params=params)
     else:
-        if overrides:
-            raise ValueError("--param overrides are only supported for the solidcraft engine (.json / .sc scripts).")
-        _print_json(run_model_script(script, Path(args.out), params=params))
+        report = run_model_script(script, Path(args.out), params=params)
+    _print_json(report)
     return 0
 
 
@@ -307,12 +312,12 @@ def build_parser() -> argparse.ArgumentParser:
     make_cmd.add_argument("prompt")
     make_cmd.add_argument(
         "--script",
-        help="Model script: Blender .py or SolidCraft .json/.sc (default: the one in jobs/<slug>)",
+        help="Model script: Blender .py, Sculta .sculta or SolidCraft .json/.sc (default: the one in jobs/<slug>)",
     )
     make_cmd.add_argument(
         "--engine",
         choices=ENGINES,
-        help="Modelling engine for a new job (default: blender, or $PRINT3D_CAD)",
+        help="Modelling engine for a new job (default: blender, or $PRINT3D_CAD; sculta makes single parts)",
     )
     make_cmd.add_argument(
         "--param",
@@ -324,7 +329,7 @@ def build_parser() -> argparse.ArgumentParser:
     make_cmd.add_argument("--dry-run", action="store_true")
     make_cmd.set_defaults(func=cmd_make)
 
-    model_cmd = sub.add_parser("model", help="Run a Blender .py or SolidCraft .json/.sc model to an STL")
+    model_cmd = sub.add_parser("model", help="Run a Blender .py, Sculta .sculta or SolidCraft .json/.sc model to an STL")
     model_cmd.add_argument("script")
     model_cmd.add_argument("out")
     model_cmd.add_argument("--prompt", default="")

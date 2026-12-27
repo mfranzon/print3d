@@ -1,0 +1,16 @@
+# The dolly peg of dolly_peg.py, for the opt-in Sculta engine: the same profile,
+# from the same measured dimensions, which print3d declares as dim_<name>.
+
+_knob = dim_knob_diameter / 2
+_neck = dim_neck_diameter / 2
+_body = dim_body_diameter / 2
+_c = dim_chamfer
+
+# The turned profile, (radius, height) from the knob up, less the slot: through
+# the peg along y, open at the top.
+peg = revolve([
+    (0, 0), (_knob - _c, 0), (_knob, _c), (_knob, dim_knob_length),
+    (_neck, dim_knob_length), (_neck, dim_neck_at), (_body, dim_body_at),
+    (_body, dim_length - _c), (_body - _c, dim_length), (0, dim_length)
+  ], segs=96)
+  | cut(box(dim_slot_width, 2 * _body + 2, dim_slot_length + 1, at=(0, 0, dim_length - dim_slot_length / 2 + 0.5)))

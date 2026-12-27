@@ -1,6 +1,6 @@
 """SolidCraft (`solidcraft-cli`), an opt-in parametric B-rep CAD engine.
 
-Blender stays the default. SolidCraft (https://solidcraft.dev) evaluates
+Blender stays the default. SolidCraft (https://solidcraft.io) evaluates
 parametric JSON command scripts (`model.json`) or native `.sc` designs
 headlessly, exports exact B-rep meshes (single- or multi-body STLs), and
 renders headless PNG snapshots — allowing end-to-end build, parameter-tweak,
@@ -410,6 +410,14 @@ def _bbox_bounds(bbox: Any) -> tuple[list[float], list[float]] | None:
     return lo_f, hi_f
 
 
+def _boxes_overlap(a_bbox: Any, b_bbox: Any) -> bool:
+    a_bounds, b_bounds = _bbox_bounds(a_bbox), _bbox_bounds(b_bbox)
+    if a_bounds is None or b_bounds is None:
+        return False
+    (alo, ahi), (blo, bhi) = a_bounds, b_bounds
+    return all(alo[i] < bhi[i] - 0.01 and blo[i] < ahi[i] - 0.01 for i in range(3))
+
+
 def _bbox_gap(
     a_bbox: dict[str, list[float]], b_bbox: dict[str, list[float]]
 ) -> tuple[bool, float | None, float]:
@@ -431,7 +439,7 @@ def _bbox_gap(
         return (False, None, 0.0)
     if dist > 0.01:
         return (False, round(dist, 3), 0.0)
-    if all(alo[i] < bhi[i] - 0.01 and blo[i] < ahi[i] - 0.01 for i in range(3)):
+    if _boxes_overlap(a_bbox, b_bbox):
         return (False, None, 0.0)
     return (True, None, 0.0)
 
@@ -752,6 +760,7 @@ def run_solidcraft_script(
                         "contact": contact,
                         "clearance_mm": clearance,
                         "interference_mm": overlap,
+                        "nested": _boxes_overlap(a_box, b_box),
                     }
                 )
 
