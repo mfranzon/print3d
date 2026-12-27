@@ -14,6 +14,9 @@ def windows_env(tmp_path, monkeypatch):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(blender, "BLENDER_LOCATIONS", ())
     monkeypatch.setattr(blender.shutil, "which", lambda *a, **kw: None)
+    # Exclude the programs really installed on the machine running the test.
+    is_file = Path.is_file
+    monkeypatch.setattr(Path, "is_file", lambda path: path.is_relative_to(tmp_path) and is_file(path))
     root = tmp_path / "Program Files"
     monkeypatch.setenv("ProgramFiles", str(root))
     return root
