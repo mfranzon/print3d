@@ -56,6 +56,8 @@ here sends anything to the printer.
 GUIDES = {
     "workflow": "SKILL.md",
     "modelling": "references/modelling.md",
+    "sculta": "references/sculta.md",
+    "solidcraft": "references/solidcraft.md",
     "from-photo": "references/from-photo.md",
     "from-listing": "references/from-listing.md",
     "parts": "references/parts-and-fits.md",
@@ -104,15 +106,20 @@ def doctor() -> str:
     Studio is ready when found; version detection never blocks readiness.
     Windows/macOS read metadata without launching Studio; Linux probes --help.
     Blender must pass --version. Unknown versions are reported as null.
+    `sculta`, the opt-in engine, is listed only when installed or named by $SCULTA_BIN, and never affects `ready`.
+    `solidcraft`, the opt-in CAD engine, is listed only when installed or named by
+    $SOLIDCRAFT_CLI_BIN, and never affects `ready`.
     Does not create jobs or change agent settings.
     """
     return _json(dependency_status())
 
 
 @tool(read_only=True)
-def guide(topic: Literal["workflow", "modelling", "from-photo", "from-listing", "parts"]) -> str:
-    """How to use print3d: the loop, bpy recipes and gotchas, reverse-engineering from a photo or a
-    shop listing, and multi-part, multi-colour models with fits."""
+def guide(
+    topic: Literal["workflow", "modelling", "sculta", "solidcraft", "from-photo", "from-listing", "parts"]
+) -> str:
+    """How to use print3d: the loop, bpy recipes and gotchas, the opt-in Sculta and SolidCraft engines,
+    reverse-engineering from a photo or a shop listing, and multi-part, multi-colour models with fits."""
     return (skill_dir() / GUIDES[topic]).read_text(encoding="utf-8")
 
 
@@ -121,17 +128,25 @@ def make(
     prompt: str,
     script: str | None = None,
     mesh: str | None = None,
+    engine: Literal["blender", "sculta", "solidcraft"] | None = None,
+    param_overrides: dict[str, str] | None = None,
     color: str | None = None,
     dry_run: bool = False,
 ) -> list[Any]:
-    """Model, check and slice. With no model yet, writes a starter model.py and names its path.
+    """Model, check and slice. With no model yet, writes a starter model.py (or model.json for SolidCraft) and names its path.
 
+    `engine` is Blender unless the user asks for Sculta (single parts only; read guide("sculta")),
+    which writes model.sculta, or SolidCraft (read guide("solidcraft")), which writes model.json.
+    Later runs use the script the job has. `param_overrides` passes `--param NAME=EXPR` to
+    `solidcraft-cli` without editing the file.
     Returns the report, then the plate preview and any likeness overlays.
     """
     report = run_job(
         prompt,
         script=Path(script) if script else None,
         mesh=Path(mesh) if mesh else None,
+        engine=engine,
+        param_overrides=param_overrides,
         color=color,
         execute=not dry_run,
     )

@@ -12,6 +12,7 @@ The loop stops at review. Nothing is ever sent to the printer from here.
 from __future__ import annotations
 
 import json
+import os
 import time
 from pathlib import Path
 from typing import Any
@@ -36,11 +37,30 @@ from print3d.printability import (
     worst_severity,
 )
 from print3d.project import extract_plate_png, inspect_project
+from print3d.sculta import SUFFIX as SCULTA_SUFFIX
+from print3d.sculta import ScultaError, run_sculta_script, scaffold_sculta, size_advice
+from print3d.solidcraft import (
+    DEFAULT_DESIGN as SOLIDCRAFT_DESIGN,
+    DEFAULT_SCRIPT as SOLIDCRAFT_SCRIPT,
+    SUFFIXES as SOLIDCRAFT_SUFFIXES,
+    SolidCraftError,
+    run_solidcraft_script,
+    scaffold_solidcraft,
+)
 from print3d.spec import load_spec, model_dims
 from print3d.studio import SliceRequest, assemble_list, find_slicer, run_slice, slice_plan
 from print3d.viewer import build_viewer
 
 MODEL_SCRIPT = "model.py"
+CAD_ENV = "PRINT3D_CAD"
+SCULTA_SCRIPT = "model.sculta"
+ENGINES = ("blender", "sculta", "solidcraft")
+# The files a job's model can be in, by engine.
+JOB_SCRIPTS = {
+    "blender": (MODEL_SCRIPT,),
+    "sculta": (SCULTA_SCRIPT,),
+    "solidcraft": (SOLIDCRAFT_SCRIPT, SOLIDCRAFT_DESIGN),
+}
 HISTORY = "history.jsonl"
 
 
@@ -60,21 +80,68 @@ def _model_params(brief: PrintBrief) -> dict[str, Any]:
     }
 
 
-def _resolve_script(brief: PrintBrief, job_dir: Path, script: Path | None) -> Path:
+def script_engine(script: Path) -> str:
+    suffix = script.suffix.lower()
+    if suffix == SCULTA_SUFFIX:
+        return "sculta"
+    return "solidcraft" if suffix in SOLIDCRAFT_SUFFIXES else "blender"
+
+
+def _default_engine() -> str:
+    env = os.environ.get(CAD_ENV, "").strip().lower()
+    if not env:
+        return "blender"
+    if env not in ENGINES:
+        raise PipelineError(f"${CAD_ENV} is {env!r}: use one of {', '.join(ENGINES)}.")
+    return env
+
+
+def _resolve_script(brief: PrintBrief, job_dir: Path, script: Path | None, engine: str | None = None) -> Path:
+    if engine is not None and engine not in ENGINES:
+        raise PipelineError(f"engine {engine!r}: use one of {', '.join(ENGINES)}")
     if script is not None:
+        if engine is not None and engine != script_engine(script):
+            raise PipelineError(f"{script.name} is a {script_engine(script)} script, not {engine}.")
         resolved = script.expanduser().resolve()
         if not resolved.is_file():
             raise PipelineError(f"Model script does not exist: {resolved}")
         return resolved
-    in_job = job_dir / MODEL_SCRIPT
-    if in_job.is_file():
-        return in_job
-    scaffold_script(
-        in_job,
-        prompt=brief.prompt,
-        slug=brief.slug,
-        size=brief.target_size_mm or (40.0, 40.0, 40.0),
-    )
+    present = {
+        name: found for name, files in JOB_SCRIPTS.items()
+        if (found := [job_dir / file for file in files if (job_dir / file).is_file()])
+    }
+    if engine is None:
+        if len(present) > 1:
+            names = " and ".join(found[0].name for found in present.values())
+            raise PipelineError(
+                f"{job_dir} has both {names}: say which with the engine option "
+                f"({' or '.join(present)}), or move one away."
+            )
+        engine = next(iter(present), None) or _default_engine()
+    if found := present.get(engine):
+        if len(found) > 1:
+            raise PipelineError(
+                f"{job_dir} has both {' and '.join(path.name for path in found)}: "
+                "pass --script to pick one, or move one away."
+            )
+        return found[0]
+
+    in_job = job_dir / JOB_SCRIPTS[engine][0]
+    size = brief.target_size_mm or (40.0, 40.0, 40.0)
+    if engine == "sculta":
+        scaffold_sculta(in_job, prompt=brief.prompt, size=size)
+        raise PipelineError(
+            f"No model yet. A starter script is at {in_job} - write the part in it "
+            "(Sculta, units are mm) and run again. See the skill's references/sculta.md."
+        )
+    if engine == "solidcraft":
+        scaffold_solidcraft(in_job, prompt=brief.prompt, slug=brief.slug, size=size)
+        raise PipelineError(
+            f"No model yet. A starter SolidCraft script is at {in_job} - edit the "
+            "parametric commands and run again, or pass --script/--mesh. "
+            "See the skill's references/solidcraft.md."
+        )
+    scaffold_script(in_job, prompt=brief.prompt, slug=brief.slug, size=size)
     raise PipelineError(
         f"No model yet. A starter script is at {in_job} - write the part in it "
         "(bpy, 1 unit = 1 mm) and run again, or pass --script/--mesh. "
@@ -99,6 +166,8 @@ def run_job(
     *,
     script: Path | None = None,
     mesh: Path | None = None,
+    engine: str | None = None,
+    param_overrides: dict[str, str] | None = None,
     color: str | None = None,
     execute: bool = True,
     jobs_dir: Path | None = None,
@@ -113,7 +182,8 @@ def run_job(
     _save_report(job_dir, report)
     try:
         result = _run_job(
-            brief, job_dir, report, script=script, mesh=mesh, execute=execute,
+            brief, job_dir, report, script=script, mesh=mesh, engine=engine,
+            param_overrides=param_overrides, execute=execute,
             profiles=profiles_dir or default_profiles_dir(),
         )
     except Exception as exc:
@@ -131,6 +201,8 @@ def _run_job(
     *,
     script: Path | None,
     mesh: Path | None,
+    engine: str | None,
+    param_overrides: dict[str, str] | None,
     execute: bool,
     profiles: Path,
 ) -> dict[str, Any]:
@@ -152,14 +224,22 @@ def _run_job(
 
     # 1-2. Model.
     if mesh is not None:
+        if engine is not None:
+            raise PipelineError("--mesh skips modelling, so it cannot be combined with --engine.")
+        if param_overrides:
+            raise PipelineError("--mesh skips modelling, so it cannot be combined with --param.")
         mesh_path = mesh.expanduser().resolve()
         if not mesh_path.is_file():
             raise PipelineError(f"Mesh does not exist: {mesh_path}")
+        active_engine = None
     else:
-        model_script = _resolve_script(brief, job_dir, script)
+        model_script = _resolve_script(brief, job_dir, script, engine)
+        active_engine = script_engine(model_script)
+        if param_overrides and active_engine != "solidcraft":
+            raise PipelineError("--param overrides are only supported for the solidcraft engine.")
 
     # Keep scaffolding and dry runs usable without the slicer. For a real run,
-    # fail inside the report lifecycle before Blender can overwrite geometry.
+    # fail inside the report lifecycle before modelling can overwrite geometry.
     if execute:
         find_slicer(printer.slicer)
 
@@ -167,15 +247,19 @@ def _run_job(
         report["model"] = {"mesh": str(mesh_path), "source": "supplied"}
     else:
         mesh_path = job_dir / "mesh" / f"{brief.slug}.stl"
+        model_params = {**_model_params(brief), "dims": model_dims(spec), "fit": fits["clearance_mm"]}
         try:
-            report["model"] = run_model_script(
-                model_script,
-                mesh_path,
-                params={**_model_params(brief), "dims": model_dims(spec), "fit": fits["clearance_mm"]},
-            )
-        except BlenderError as exc:
+            if active_engine == "solidcraft":
+                report["model"] = run_solidcraft_script(
+                    model_script, mesh_path, params=model_params, param_overrides=param_overrides
+                )
+            elif active_engine == "sculta":
+                report["model"] = run_sculta_script(model_script, mesh_path, params=model_params)
+            else:
+                report["model"] = run_model_script(model_script, mesh_path, params=model_params)
+        except (BlenderError, ScultaError, SolidCraftError) as exc:
             raise PipelineError(str(exc)) from exc
-        report["model"]["source"] = "blender"
+        report["model"]["source"] = active_engine
 
     if report["model"].get("parts"):
         return _run_parts(brief, job_dir, profiles, printer, spec, fits, mesh_path, report, execute)
@@ -188,13 +272,15 @@ def _run_job(
     likeness = check_likeness(mesh_path, spec, job_dir / "likeness")
     if likeness:
         report["likeness"] = likeness
-    likeness_notes = likeness_advice(likeness)
+    extra_notes = likeness_advice(likeness)
+    if report["model"]["source"] == "sculta":
+        extra_notes.append(size_advice(report["model"]["size_mm"]))
 
     if printer.slicer == "prusa":
         prusa_cfg = (
             prusa_coloured_config(profiles, [brief.color_name], job_dir / "filaments")
             if brief.color_name
-            else (profiles / "config.json" if (profiles / "config.json").is_file() else profiles / "config.ini")
+            else profiles / "config.json"
         )
         request = SliceRequest(
             input_mesh=mesh_path,
@@ -234,7 +320,7 @@ def _run_job(
 
     if not execute:
         report["status"] = "dry_run"
-        notes = advise(mesh_metrics, extra=likeness_notes)
+        notes = advise(mesh_metrics, extra=extra_notes)
         report["advice"] = [note.as_dict() for note in notes]
         report["severity"] = worst_severity(notes)
         return report
@@ -245,7 +331,7 @@ def _run_job(
     inspection = inspect_project(project)
     png = extract_plate_png(project, job_dir / "slice" / f"{brief.slug}_plate.png")
     slice_metrics = analyze_slice(project)
-    notes = advise(mesh_metrics, slice_metrics, extra=likeness_notes)
+    notes = advise(mesh_metrics, slice_metrics, extra=extra_notes)
     severity = worst_severity(notes)
 
     report.update(
@@ -353,7 +439,8 @@ def _run_parts(
         )
     if errors:
         raise PipelineError("; ".join(errors))
-    if note := colour_advice(len(colours), printer):
+    # PrusaSlicer jobs get a note per plate instead: its CLI swaps no filament.
+    if printer.slicer != "prusa" and (note := colour_advice(len(colours), printer)):
         notes.append(note)
     report["mesh_metrics"] = metrics
 
@@ -365,7 +452,10 @@ def _run_parts(
     report["fits"] = model["fits"]
     report["fit_clearance_mm"] = fits["clearance_mm"]
     report["parts"] = [
-        {k: part[k] for k in ("name", "object", "plate", "color", "filament", "print_size_mm", "settings")}
+        {
+            **{k: part[k] for k in ("name", "object", "plate", "color", "filament", "print_size_mm", "settings")},
+            **({"body_name": part["body_name"]} if "body_name" in part else {}),
+        }
         for part in parts.values()
     ]
 
@@ -559,6 +649,17 @@ def _run_prusa_parts(
                 fid = parts[name]["filament"]
                 if fid not in plate_filament_ids:
                     plate_filament_ids.append(fid)
+        if len(plate_colours) > 1:
+            notes.append(
+                Advice(
+                    "colours",
+                    "warn",
+                    f"Plate {plate_num} has {', '.join(plate_colours)}, but {printer.slicer_name}'s CLI slices it "
+                    "in one filament: the G-code has no colour change.",
+                    f"Put each colour on its own plate, or assign the filaments in {printer.slicer_name} "
+                    "after opening the .3mf and slice again there.",
+                )
+            )
         plate_cfg = prusa_coloured_config(profiles, plate_colours, job_dir / "filaments")
         meshes = tuple(Path(obj["stl"]) for obj in plate_objs)
         stem = f"{brief.slug}_plate_{plate_num}" if multi_plate else brief.slug

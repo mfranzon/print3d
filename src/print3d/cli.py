@@ -20,9 +20,11 @@ from print3d.handoff import build_handoff
 from print3d.likeness import check_job
 from print3d.paths import coupon_script, default_profiles_dir, job_path, safe_name
 from print3d.photo import grid, meet
-from print3d.pipeline import _model_params, run_job
+from print3d.pipeline import ENGINES, _model_params, run_job, script_engine
 from print3d.printability import advise, analyze_mesh, analyze_slice, dfm_advice, worst_severity
 from print3d.project import inspect_project
+from print3d.sculta import run_sculta_script
+from print3d.solidcraft import parse_param_overrides, run_solidcraft_script
 from print3d.studio import SliceRequest, slice_plan
 from print3d.viewer import build_viewer
 
@@ -33,10 +35,13 @@ def _print_json(payload: object) -> None:
 
 
 def cmd_make(args: argparse.Namespace) -> int:
+    overrides = parse_param_overrides(args.param) if args.param else None
     report = run_job(
         args.prompt,
         script=Path(args.script) if args.script else None,
         mesh=Path(args.mesh) if args.mesh else None,
+        engine=args.engine,
+        param_overrides=overrides,
         color=args.color,
         execute=not args.dry_run,
     )
@@ -48,7 +53,18 @@ def cmd_model(args: argparse.Namespace) -> int:
     params = {"fit": load_fits()["clearance_mm"], **(json.loads(args.params) if args.params else {})}
     if args.prompt:
         params = {**_model_params(parse_brief(args.prompt)), **params}
-    _print_json(run_model_script(Path(args.script), Path(args.out), params=params))
+    script = Path(args.script)
+    overrides = parse_param_overrides(args.param) if args.param else None
+    engine = script_engine(script)
+    if overrides and engine != "solidcraft":
+        raise ValueError("--param overrides are only supported for the solidcraft engine (.json / .sc scripts).")
+    if engine == "solidcraft":
+        report = run_solidcraft_script(script, Path(args.out), params=params, param_overrides=overrides)
+    elif engine == "sculta":
+        report = run_sculta_script(script, Path(args.out), params=params)
+    else:
+        report = run_model_script(script, Path(args.out), params=params)
+    _print_json(report)
     return 0
 
 
@@ -269,9 +285,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
     printer = printers.read_printer(profiles)
     output = Path(args.output)
     if printer.slicer == "prusa":
-        prusa_cfg = (
-            profiles / "config.json" if (profiles / "config.json").is_file() else profiles / "config.ini"
-        )
+        prusa_cfg = profiles / "config.json"
         request = SliceRequest(
             input_mesh=Path(args.mesh),
             output_3mf=output,
@@ -310,19 +324,37 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    make_cmd = sub.add_parser("make", help="Model in Blender, DFM, slice, and report printability")
+    make_cmd = sub.add_parser("make", help="Model, DFM, slice, and report printability")
     make_cmd.add_argument("prompt")
-    make_cmd.add_argument("--script", help="Blender model script (default: jobs/<slug>/model.py)")
+    make_cmd.add_argument(
+        "--script",
+        help="Model script: Blender .py, Sculta .sculta or SolidCraft .json/.sc (default: the one in jobs/<slug>)",
+    )
+    make_cmd.add_argument(
+        "--engine",
+        choices=ENGINES,
+        help="Modelling engine for a new job (default: blender, or $PRINT3D_CAD; sculta makes single parts)",
+    )
+    make_cmd.add_argument(
+        "--param",
+        action="append",
+        help="SolidCraft parameter override NAME=EXPR (repeatable, e.g. --param wall='2.4 mm')",
+    )
     make_cmd.add_argument("--mesh", help="Skip modelling and use this STL")
     make_cmd.add_argument("--color")
     make_cmd.add_argument("--dry-run", action="store_true")
     make_cmd.set_defaults(func=cmd_make)
 
-    model_cmd = sub.add_parser("model", help="Run a Blender model script to an STL")
+    model_cmd = sub.add_parser("model", help="Run a Blender .py, Sculta .sculta or SolidCraft .json/.sc model to an STL")
     model_cmd.add_argument("script")
     model_cmd.add_argument("out")
     model_cmd.add_argument("--prompt", default="")
     model_cmd.add_argument("--params", help="JSON passed to the script as `params`")
+    model_cmd.add_argument(
+        "--param",
+        action="append",
+        help="SolidCraft parameter override NAME=EXPR (repeatable)",
+    )
     model_cmd.set_defaults(func=cmd_model)
 
     slice_cmd = sub.add_parser("slice", help="Slice an existing mesh")
@@ -407,7 +439,7 @@ def build_parser() -> argparse.ArgumentParser:
     handoff_cmd.add_argument("--cost-per-kg", type=float,
                              help="Filament price per kg (default: the pinned profile's)")
     handoff_cmd.add_argument("--currency", help="Shown next to the cost, e.g. EUR")
-    handoff_cmd.add_argument("--no-render", action="store_true", help="Skip the Blender renders")
+    handoff_cmd.add_argument("--no-render", action="store_true", help="Skip the renders")
     handoff_cmd.set_defaults(func=cmd_handoff)
 
     view_cmd = sub.add_parser("view", help="Rebuild jobs/<slug>/view.html, the model in 3D to rotate")

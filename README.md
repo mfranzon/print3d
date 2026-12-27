@@ -33,7 +33,7 @@ Nothing here talks to the printer.
 ## Install in Hermes
 
 You need [Blender](https://www.blender.org/download/) 4.2+,
-[PrusaSlicer](https://www.prusa3d.com/page/prusaslicer_424/),
+[PrusaSlicer 3.0 or later](https://github.com/prusa3d/PrusaSlicer/releases),
 [ElegooSlicer](https://www.elegoo.com/pages/elegoo-slicer) or
 [Bambu Studio](https://bambulab.com/en/download/studio) and
 [uv](https://docs.astral.sh/uv/) on the same machine as Hermes. Then:
@@ -58,7 +58,7 @@ itself, so there is no Hermes config to edit.
 Start a new session afterwards. `hermes plugins update print3d` updates both;
 `hermes plugins remove print3d` removes both.
 
-Explicit `BLENDER_BIN`, `PRUSA_SLICER_BIN`, `ELEGOO_SLICER_BIN` and `BAMBU_STUDIO_BIN` paths take
+Explicit `BLENDER_BIN`, `SOLIDCRAFT_CLI_BIN`, `PRUSA_SLICER_BIN`, `ELEGOO_SLICER_BIN` and `BAMBU_STUDIO_BIN` paths take
 precedence, followed by executables on `PATH`. On macOS, Blender and the
 slicers are also found in `/Applications`. On Linux, PrusaSlicer is also found
 via Flatpak (`com.prusa3d.PrusaSlicer`) and `~/Applications/PrusaSlicer*.AppImage`.
@@ -113,7 +113,7 @@ When the job is green, Hermes reports time, grams and layers and gives you the
 project file, `jobs/<slug>/slice/<slug>.3mf`. Open that one in your slicer:
 beside it sits the sliced output (`.gcode.3mf` for Bambu Studio / ElegooSlicer,
 which won't open in the Prepare tab, or `.gcode` for PrusaSlicer; multi-plate
-PrusaSlicer jobs write one `.3mf` and `.gcode` per plate). Ask for a hand-off
+PrusaSlicer jobs write one `.3mf` and `.gcode` per plate, each in one colour). Ask for a hand-off
 and you also get a [print sheet](#hand-it-off).
 
 ## Your printer
@@ -133,7 +133,7 @@ print3d slices for the X2D unless you choose another printer it has presets for:
 | Original Prusa MINI / MINI+ | `prusa-mini-0.4` | one, 0.4 mm | 180 × 180 × 180 mm |
 
 The Bambu Lab printers slice in Bambu Studio, the Centauri Carbons in
-ElegooSlicer, and the Prusa printers in PrusaSlicer (2.x and 3.0 beta);
+ElegooSlicer, and the Prusa printers in PrusaSlicer (3.0 or later, still a beta; 2.x is not supported);
 print3d runs the one that reads the chosen printer's presets.
 
 ```bash
@@ -150,6 +150,51 @@ On the P2S, the X1 Carbon and the A1 every colour after the first is a filament
 change through the AMS, with a purge each time and a prime tower beside the part,
 so a multi-colour part takes more time and filament than on the X2D.
 
+## Sculta, an optional engine
+
+Blender does the modelling. For a single part you can ask for
+[Sculta](https://github.com/wrong-nebula/sculta) instead, a small standalone
+program that builds a part in milliseconds from a script of its own:
+
+```bash
+print3d make "a 40mm drawer knob" --engine sculta   # writes model.sculta
+```
+
+or ask the agent to use Sculta. A job that has a `model.sculta` keeps using it;
+everything after modelling is the same. Install
+[Sculta 0.5.1](https://github.com/wrong-nebula/sculta/releases/tag/v0.5.1)
+yourself, on `PATH` or named by `SCULTA_BIN`. print3d accepts only that version.
+
+It is experimental. Sculta 0.5.1 can return a part that is the wrong size and
+report no error, on octagons and other regular outlines
+([#917](https://github.com/wrong-nebula/sculta/issues/917)) and on some unions
+([#928](https://github.com/wrong-nebula/sculta/issues/928)). The mesh checks do
+not catch that, so every Sculta run warns you to compare the size it made with
+what you asked for.
+Several parts, colours and fits need Blender or SolidCraft. The hand-off renders
+of a Sculta part, and the Hermes install, need Blender.
+
+## SolidCraft, an optional CAD engine
+
+Blender stays the default modelling engine. For parametric B-rep parts and
+multi-body assemblies you can opt in to [SolidCraft](https://solidcraft.io)
+(`solidcraft-cli`) instead:
+
+```bash
+print3d make "a 40mm drawer knob" --engine solidcraft       # writes model.json
+print3d make "a 40mm drawer knob" --param "height=18 mm"    # override a parameter
+```
+
+A job with `model.json` or `model.sc` picks SolidCraft up automatically on
+later runs (or set `PRINT3D_CAD=solidcraft` as the default for new jobs).
+Install
+[`solidcraft-cli`](https://github.com/tangency-labs/solidcraft/releases) on `PATH` (`~/.local/bin/solidcraft-cli` is checked
+automatically) or set `SOLIDCRAFT_CLI_BIN`. SolidCraft models export per-body
+STLs, render headless PNG snapshots for `handoff`, and run the full downstream
+DFM, printability, viewer, and slicing pipeline without Blender installed.
+`doctor` reports `solidcraft` as an optional dependency when found (or when
+`SOLIDCRAFT_CLI_BIN` is set). See `skills/print3d/references/solidcraft.md`.
+
 ## What it runs and reaches
 
 - **Local programs:** Blender, to run the model scripts the agent writes and to
@@ -158,7 +203,11 @@ so a multi-colour part takes more time and filament than on the X2D.
   user's permissions, outside Hermes's terminal sandbox. The plugin marks its
   server untrusted, so Hermes asks before any tool that runs a script or writes
   files (`make`, `fit_coupon`, `handoff`, `measure_*`, `fits` with values);
-  the read-only tools run without asking.
+  the read-only tools run without asking. Sculta, if you opt in, is one more
+  child process; its scripts are not Python, and `load()` reads only the folder
+  the script is in. SolidCraft, if you opt in, is another child process; its
+  scripts are not Python either, but their file commands read and write with your
+  user's permissions.
 - **Files:** jobs are written to `~/print3d/jobs` (or `$PRINT3D_JOBS`), and
   print3d reads the photos you point it at. Your printer clearances are saved in
   `~/print3d/fits.json`, the printer you chose in `~/print3d/printer.json`.
@@ -228,7 +277,7 @@ fill in and run again.
 | `make "<prompt>"` | Model, check and slice; writes `jobs/<slug>/` |
 | `view <slug>` | Rebuild `jobs/<slug>/view.html`, the part in 3D |
 | `handoff <slug>` | Print sheet, renders, the `.3mf` and an STL per part, in `jobs/<slug>/handoff/` |
-| `model script.py out.stl` | Run a Blender script to an STL |
+| `model script out.stl` | Run a Blender (`.py`), Sculta (`.sculta`) or SolidCraft (`.json`/`.sc`) script to an STL |
 | `slice model.stl` | Check and slice an existing mesh |
 | `check model.stl` | Structural mesh and printability checks |
 | `inspect job.gcode.3mf` | Time, filament and layers of a sliced `.gcode.3mf` or `.gcode` |

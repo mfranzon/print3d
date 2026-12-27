@@ -9,7 +9,13 @@ from mcp import Client
 
 from print3d import doctor
 from print3d.blender import BlenderError
+from print3d.sculta import ScultaError
+from print3d.solidcraft import SOLIDCRAFT_ENV, SolidCraftError
 from print3d.studio import StudioError
+
+
+def no_sculta():
+    raise ScultaError("Sculta not found")
 
 
 @pytest.fixture
@@ -17,6 +23,13 @@ def probes(monkeypatch, tmp_path):
     monkeypatch.setattr(doctor, "SYSTEM", "Linux")
     monkeypatch.setattr(doctor, "find_blender", lambda: tmp_path / "blender")
     monkeypatch.setattr(doctor, "find_slicer", lambda *_: tmp_path / "studio")
+    monkeypatch.setattr(doctor, "find_sculta", no_sculta)
+    monkeypatch.delenv(SOLIDCRAFT_ENV, raising=False)
+    monkeypatch.setattr(
+        doctor,
+        "find_solidcraft",
+        lambda: (_ for _ in ()).throw(SolidCraftError("SolidCraft CLI not found.")),
+    )
     calls = []
 
     def run(command, **kwargs):

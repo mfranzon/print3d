@@ -56,7 +56,7 @@ class SliceRequest:
     # Which slicer reads the presets: a key of printers.SLICERS.
     slicer: str = "bambu"
     # PrusaSlicer options: multiple input STLs on one plate, --merge / --dont-arrange,
-    # and a single flattened config (.json for 3.x, .ini for 2.x).
+    # and a single flattened config.
     input_meshes: tuple[Path, ...] = ()
     merge: bool = False
     dont_arrange: bool = False
@@ -148,6 +148,11 @@ def find_elegoo(search_path: str | None = None) -> Path:
     )
 
 
+# 2.x reads INI presets, not the JSON ones print3d pins, and 2.9.8 crashes when --merge arranges parts.
+PRUSA_MIN_MAJOR = 3
+PRUSA_RELEASES = "https://github.com/prusa3d/PrusaSlicer/releases"
+
+
 def find_prusa(search_path: str | None = None) -> Path:
     env = os.environ.get("PRUSA_SLICER_BIN", "").strip()
     candidates: list[str | Path] = []
@@ -167,6 +172,8 @@ def find_prusa(search_path: str | None = None) -> Path:
     candidates.extend(
         [
             "/Applications/PrusaSlicer.app/Contents/MacOS/PrusaSlicer",
+            # The 3.0 prereleases carry their version in the bundle name.
+            "/Applications/PrusaSlicer-*.app/Contents/MacOS/PrusaSlicer",
             "~/Applications/PrusaSlicer.app/Contents/MacOS/PrusaSlicer",
             "/Applications/Original Prusa Drivers/PrusaSlicer.app/Contents/MacOS/PrusaSlicer",
             "/var/lib/flatpak/exports/bin/com.prusa3d.PrusaSlicer",
@@ -178,11 +185,26 @@ def find_prusa(search_path: str | None = None) -> Path:
             "/opt/PrusaSlicer*/prusa-slicer",
         ]
     )
-    found = _first_file(candidates) or _first_file(prusa_locations())
-    if found:
-        return found
+    too_old = None
+    for candidate in [*candidates, *prusa_locations()]:
+        found = _first_file([candidate])
+        if found is None:
+            continue
+        major = prusa_major_version(found)
+        # An unknown version passes: 2.x refuses the JSON config, so it cannot slice with it.
+        if major is None or major >= PRUSA_MIN_MAJOR:
+            return found
+        too_old = too_old or found
+        if candidate == env:
+            break
+    if too_old:
+        raise StudioError(
+            f"{too_old} is PrusaSlicer {prusa_major_version(too_old)}.x; print3d needs {PRUSA_MIN_MAJOR}.0 or later. "
+            f"Get it from {PRUSA_RELEASES}, and point PRUSA_SLICER_BIN at it to keep both."
+        )
     raise StudioError(
-        "PrusaSlicer CLI not found. Install PrusaSlicer or set PRUSA_SLICER_BIN."
+        f"PrusaSlicer CLI not found. Install PrusaSlicer {PRUSA_MIN_MAJOR}.0 or later from {PRUSA_RELEASES}, "
+        "or set PRUSA_SLICER_BIN."
     )
 
 
@@ -265,26 +287,6 @@ def prusa_major_version(binary: Path) -> int | None:
     major = int(match.group(1)) if match else None
     _PRUSA_MAJOR_CACHE[key] = major
     return major
-
-
-def select_prusa_config(config_or_dir: Path, binary: Path | None = None) -> Path:
-    """Pick the PrusaSlicer config format matching `binary` (.json for 3.x, .ini for 2.x)."""
-    if config_or_dir.is_dir():
-        json_path = config_or_dir / "config.json"
-        ini_path = config_or_dir / "config.ini"
-    elif config_or_dir.suffix.lower() in (".json", ".ini"):
-        json_path = config_or_dir.with_suffix(".json")
-        ini_path = config_or_dir.with_suffix(".ini")
-    else:
-        return config_or_dir
-    major = prusa_major_version(binary) if binary is not None else None
-    if major is not None and major < 3 and ini_path.is_file():
-        return ini_path
-    if json_path.is_file():
-        return json_path
-    if ini_path.is_file():
-        return ini_path
-    return config_or_dir
 
 
 def _common_prefix(studio: Path, request: SliceRequest) -> list[str]:
@@ -373,7 +375,7 @@ def _prusa_models(request: SliceRequest, input_path: Path | None = None) -> list
 
 
 def _prusa_prefix(studio: Path, request: SliceRequest, models: list[str]) -> list[str]:
-    config = select_prusa_config(request.prusa_config or request.machine, studio)
+    config = (request.prusa_config or request.machine)
     command = [
         str(studio),
         "--datadir",
@@ -427,7 +429,7 @@ def build_slice_command(studio: Path, request: SliceRequest, *, input_path: Path
     return command
 
 
-def _request_dict(request: SliceRequest, *, studio: Path | None = None) -> dict[str, Any]:
+def _request_dict(request: SliceRequest) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "input_mesh": str(request.input_mesh),
         "output_3mf": str(request.output_3mf),
@@ -442,8 +444,7 @@ def _request_dict(request: SliceRequest, *, studio: Path | None = None) -> dict[
         "assemble_list": str(request.assemble_list) if request.assemble_list else None,
     }
     if request.slicer == "prusa":
-        selected = select_prusa_config(request.prusa_config or request.machine, studio)
-        payload["prusa_config"] = str(selected)
+        payload["prusa_config"] = str(request.prusa_config or request.machine)
         if request.input_meshes:
             payload["input_meshes"] = [str(path) for path in request.input_meshes]
     return payload
@@ -473,7 +474,7 @@ def slice_plan(request: SliceRequest, *, studio: Path | None = None) -> dict[str
         "slicer": name,
         "project_command": build_project_command(binary, request),
         "command": build_slice_command(binary, request),
-        "request": _request_dict(request, studio=binary),
+        "request": _request_dict(request),
         "open_in_studio": str(project_3mf_path(request)),
         "note": note,
     }
@@ -525,8 +526,6 @@ def _validate_prusa_3mf(path: Path) -> None:
             if name
             in (
                 "Metadata/PrusaSlicer3_project.json",
-                "Metadata/Slic3r_PE.config",
-                "Metadata/Slic3r_PE_model.config",
             )
         ]
         if not config_members or not any(archive.getinfo(m).file_size > 0 for m in config_members):

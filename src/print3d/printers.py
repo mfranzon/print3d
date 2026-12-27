@@ -3,8 +3,7 @@
 Each printer is a folder of flattened slicer presets under profiles/<key>/:
   - Bambu Studio and ElegooSlicer folders hold machine.json, process.json and
     filament.json;
-  - PrusaSlicer folders hold config.json (PrusaSlicer 3.x) and/or config.ini
-    (PrusaSlicer 2.x).
+  - PrusaSlicer folders hold config.json, which PrusaSlicer 3.x reads.
 
 `print3d flatten --printer <key>` rebuilds a folder from the installed slicer.
 The checks read the build volume and the nozzle count from those presets instead
@@ -155,7 +154,7 @@ def profiles_present(folder: Path) -> bool:
     """Whether `folder` contains a complete pinned profile set for its slicer."""
     if all((folder / name).is_file() for name in ("machine.json", "process.json", "filament.json")):
         return True
-    return (folder / "config.json").is_file() or (folder / "config.ini").is_file()
+    return (folder / "config.json").is_file()
 
 
 def available() -> list[str]:
@@ -224,26 +223,9 @@ def _first_float(values: Any) -> float | None:
 
 
 def _prusa_bed_mm(bed_shape: Any, max_height: Any) -> tuple[float, float, float]:
-    """Build volume from PrusaSlicer's bed_shape (JSON list of [x, y] pairs or INI 'x0xy0,...')."""
-    if isinstance(bed_shape, list):
-        corners = [[float(point[0]), float(point[1])] for point in bed_shape]
-    else:
-        corners = [[float(v) for v in point.strip().split("x")] for point in str(bed_shape).split(",") if point.strip()]
-    xs, ys = [c[0] for c in corners], [c[1] for c in corners]
+    """Build volume from PrusaSlicer's bed_shape, a list of [x, y] corners."""
+    xs, ys = [float(point[0]) for point in bed_shape], [float(point[1]) for point in bed_shape]
     return (max(xs) - min(xs), max(ys) - min(ys), float(max_height))
-
-
-def _parse_prusa_ini(text: str) -> dict[str, str]:
-    values: dict[str, str] = {}
-    for raw in text.splitlines():
-        line = raw.strip()
-        if not line or line.startswith(("#", ";", "[")):
-            continue
-        if "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        values[key.strip()] = value.strip().strip('"')
-    return values
 
 
 def _prusa_supports_enabled(value: Any) -> bool:
@@ -291,36 +273,11 @@ def _read_prusa_json(folder: Path, data: dict[str, Any]) -> Printer:
     )
 
 
-def _read_prusa_ini(folder: Path, text: str) -> Printer:
-    cfg = _parse_prusa_ini(text)
-    nozzles_raw = [v.strip() for v in cfg.get("nozzle_diameter", "0.4").split(",") if v.strip()]
-    filament_raw = cfg.get("filament_settings_id") or cfg.get("filament_type") or "PLA"
-    filament = filament_raw.split(";")[0].strip().strip('"')
-    cost_raw = cfg.get("filament_cost", "").split(",")[0].strip()
-    cost = None if not cost_raw or cost_raw.lower() == "nil" else float(cost_raw)
-    bed_type = PRESETS[folder.name].bed_type if folder.name in PRESETS else DEFAULT_BED_TYPE
-    return Printer(
-        key=folder.name,
-        name=cfg.get("printer_settings_id") or cfg.get("printer_model") or folder.name,
-        nozzles=len(nozzles_raw) or 1,
-        nozzle_mm=float(nozzles_raw[0]) if nozzles_raw else 0.4,
-        bed_mm=_prusa_bed_mm(cfg["bed_shape"], cfg["max_print_height"]),
-        layer_mm=float(cfg["layer_height"]),
-        supports=_prusa_supports_enabled(cfg.get("support_material", "0")),
-        filament=filament,
-        bed_type=bed_type,
-        filament_cost_per_kg=cost,
-        slicer="prusa",
-    )
-
-
 def read_printer(folder: Path) -> Printer:
     """The printer whose flattened presets are in `folder`."""
     if not (folder / "machine.json").is_file():
         if (folder / "config.json").is_file():
             return _read_prusa_json(folder, _load(folder / "config.json"))
-        if (folder / "config.ini").is_file():
-            return _read_prusa_ini(folder, (folder / "config.ini").read_text(encoding="utf-8"))
     machine = _load(folder / "machine.json")
     process = _load(folder / "process.json")
     filament = _load(folder / "filament.json")

@@ -82,6 +82,15 @@ Replace the scaffold's body with the real part. The contract:
 the bpy recipes, the gotchas that cost an iteration, and the move each check
 asks for.
 
+**Sculta instead of Blender.** Only when the user asks for it, and only for a
+single part: `print3d make "<prompt>" --engine sculta` scaffolds `model.sculta`.
+Read `references/sculta.md` first; the contract above is Blender's.
+
+**SolidCraft instead of Blender.** When the user asks for SolidCraft or passes
+a `.json` / `.sc` design: `print3d make "<prompt>" --engine solidcraft`
+scaffolds `model.json` and supports `--param NAME=EXPR` overrides without
+requiring Blender. Read `references/solidcraft.md` first.
+
 ## 4. Run the loop until it goes green
 
 ```bash
@@ -92,7 +101,7 @@ Models, DFM-checks, slices with the pinned presets of the chosen printer, and
 reports. The run is
 **red** when `severity` is `error` — exit code 1, `status: needs_work`.
 
-While red: read `advice`, apply the `fix` each note carries to `model.py`, run
+While red: read `advice`, apply the `fix` each note carries to the model script, run
 again. Each note is phrased as a change to the model, because that is where the
 fix lives. `jobs/<slug>/history.jsonl` accumulates what each iteration changed.
 
@@ -164,8 +173,9 @@ with Elegoo PLA; each colour after the first is a filament change.
 
 The Prusa CORE One / One+ / One+ (Gen2) (`prusa-core-one-0.4`, 250 × 220 × 270 mm),
 Original Prusa MK4S (`prusa-mk4s-0.4`, 250 × 210 × 220 mm) and Original Prusa MINI / MINI+
-(`prusa-mini-0.4`, 180 × 180 × 180 mm) are one-nozzle printers sliced in PrusaSlicer
-with Prusament PLA; each colour after the first is a filament change.
+(`prusa-mini-0.4`, 180 × 180 × 180 mm) are one-nozzle printers sliced in PrusaSlicer 3.0 or later (2.x is refused)
+with Prusament PLA. print3d slices each plate in one filament there, so put each
+colour on its own plate.
 
 All: 0.20 mm layers and PLA (Bambu PLA Basic on Bambu Lab, Elegoo PLA on
 Elegoo, Prusament PLA on Prusa), on textured PEI (Bambu Lab and Elegoo), satin

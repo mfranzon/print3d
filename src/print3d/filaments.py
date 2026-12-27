@@ -95,62 +95,22 @@ def job_filaments(base: Path, colours: list[str], out_dir: Path) -> list[Path]:
 
 
 def prusa_coloured_config(profiles_dir: Path, colours: list[str], out_dir: Path) -> Path:
-    """Copy a PrusaSlicer pinned config with filament/extruder colour updated.
-
-    Writes both .json and .ini siblings when present so select_prusa_config()
-    can still choose the right format for PrusaSlicer 2.x or 3.x.
-    """
+    """Copy a PrusaSlicer pinned config with filament/extruder colour updated."""
+    source = profiles_dir / "config.json"
+    if not source.is_file():
+        raise FilamentError(f"No PrusaSlicer config.json in {profiles_dir}")
     hexes = [colour_hex(colour) for colour in colours] or [colour_hex(DEFAULT_COLOUR)]
     slug = "-".join(h.lstrip("#").lower() for h in hexes[:4])
     if len(hexes) > 4:
         digest = hashlib.sha1(",".join(hexes).encode("ascii")).hexdigest()[:8]
         slug = f"{slug}-{digest}"
+    data = json.loads(source.read_text(encoding="utf-8"))
+    cfg = data.setdefault("configuration", {})
+    for section, key in (("filament_settings", "filament_colour"), ("project_settings", "extruder_colour")):
+        settings = cfg.setdefault(section, {})
+        count = max(1, len(settings.get(key) or [1]))
+        settings[key] = [hexes[i % len(hexes)] for i in range(count)]
     out_dir.mkdir(parents=True, exist_ok=True)
-    primary: Path | None = None
-
-    src_json = profiles_dir / "config.json"
-    if src_json.is_file():
-        data = json.loads(src_json.read_text(encoding="utf-8"))
-        cfg = data.setdefault("configuration", {})
-        fil = cfg.setdefault("filament_settings", {})
-        count = max(1, len(fil.get("filament_colour") or [1]))
-        fil["filament_colour"] = [hexes[i % len(hexes)] for i in range(count)]
-        proj = cfg.setdefault("project_settings", {})
-        ext_count = max(1, len(proj.get("extruder_colour") or [1]))
-        proj["extruder_colour"] = [hexes[i % len(hexes)] for i in range(ext_count)]
-        dst_json = out_dir / f"prusa-{slug}.json"
-        dst_json.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-        primary = dst_json
-
-    src_ini = profiles_dir / "config.ini"
-    if src_ini.is_file():
-        lines = []
-        seen_fil = False
-        seen_ext = False
-        for raw in src_ini.read_text(encoding="utf-8").splitlines():
-            if "=" in raw and not raw.lstrip().startswith(("#", ";", "[")):
-                key, value = raw.split("=", 1)
-                name = key.strip()
-                if name in ("filament_colour", "extruder_colour"):
-                    existing = [part for part in value.strip().split(";") if part != ""]
-                    count = max(1, len(existing))
-                    rendered = ";".join(hexes[i % len(hexes)] for i in range(count))
-                    lines.append(f"{name} = {rendered}")
-                    if name == "filament_colour":
-                        seen_fil = True
-                    else:
-                        seen_ext = True
-                    continue
-            lines.append(raw)
-        if not seen_fil:
-            lines.append(f"filament_colour = {hexes[0]}")
-        if not seen_ext:
-            lines.append(f"extruder_colour = {hexes[0]}")
-        dst_ini = out_dir / f"prusa-{slug}.ini"
-        dst_ini.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        if primary is None:
-            primary = dst_ini
-
-    if primary is None:
-        raise FilamentError(f"No PrusaSlicer config.json or config.ini in {profiles_dir}")
-    return primary
+    path = out_dir / f"prusa-{slug}.json"
+    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    return path

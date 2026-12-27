@@ -30,7 +30,7 @@ print3d = ["profiles/*/*", "coupons/*.py"]
 
 [tool.uv]
 # `uvx --from <checkout>` (the Hermes plugin's mcp.json) rebuilds when the code changes.
-cache-keys = [{ file = "pyproject.toml" }, { file = "src/**/*.py" }, { file = "skills/**/*.md" }, { file = "src/**/*.json" }, { file = "src/**/*.ini" }, { git = { commit = true } }]
+cache-keys = [{ file = "pyproject.toml" }, { file = "src/**/*.py" }, { file = "skills/**/*.md" }, { file = "src/**/*.json" }, { git = { commit = true } }]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

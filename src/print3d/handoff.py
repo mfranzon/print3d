@@ -21,6 +21,7 @@ from print3d.filaments import DEFAULT_COLOUR, colour_hex
 from print3d.fits import load_fits
 from print3d.printers import DEFAULT_PRINTER, printer_info
 from print3d.render import render_parts
+from print3d.solidcraft import SolidCraftError, render_solidcraft_snapshot
 from print3d.spec import load_spec
 
 SOURCES = {
@@ -129,14 +130,36 @@ def _files(report: dict[str, Any], parts: list[dict[str, Any]], job_dir: Path, o
     return files
 
 
-def _renders(parts: list[dict[str, Any]], job_dir: Path, out: Path) -> tuple[dict[str, Path], str]:
+def _renders(
+    parts: list[dict[str, Any]], job_dir: Path, out: Path, report: dict[str, Any] | None = None
+) -> tuple[dict[str, Path], str]:
+    model = (report or {}).get("model") or {}
+    if model.get("source") == "solidcraft":
+        design_str = model.get("design")
+        if not design_str or not Path(design_str).is_file():
+            return {}, "Renders skipped: SolidCraft design file not found"
+        single_body = model.get("part") if not (report or {}).get("parts") else None
+        body_colors: dict[str, str] = {}
+        for part in parts:
+            body_name = part.get("body_name") or single_body or part.get("name")
+            if body_name and part.get("color"):
+                body_colors[str(body_name)] = colour_hex(part["color"])
+        renders: dict[str, Path] = {}
+        try:
+            renders["assembled"] = render_solidcraft_snapshot(
+                Path(design_str), out / "assembled.png", body_colors=body_colors or None
+            )
+        except SolidCraftError as exc:
+            return renders, f"Renders skipped: {str(exc).splitlines()[0]}"
+        return renders, ""
+
     items = []
     for part in parts:
         stl = job_dir / "mesh" / "assembly" / f"{part['name']}.stl"
         if not stl.is_file():
             stl = out / "stl" / f"{part['name']}.stl"
         items.append({"stl": str(stl), "hex": colour_hex(part["color"]), "group": part["object"]})
-    renders: dict[str, Path] = {}
+    renders = {}
     try:
         renders["assembled"] = render_parts(items, out / "assembled.png")
         if len({item["group"] for item in items}) > 1:
@@ -167,7 +190,7 @@ def build_handoff(
     (out / "stl").mkdir(parents=True)
 
     files = _files(report, parts, job_dir, out)
-    renders, render_note = _renders(parts, job_dir, out) if render else ({}, "")
+    renders, render_note = _renders(parts, job_dir, out, report) if render else ({}, "")
     files.extend(path.name for path in renders.values())
 
     metrics = report.get("slice_metrics", {})
