@@ -75,7 +75,7 @@ def _declared(pair: dict[str, Any], declared: list[dict[str, Any]]) -> str | Non
 
 def fit_verdict(pair: dict[str, Any], kind: str | None, clearance: dict[str, float]) -> str:
     """interference, fused, unmeasured, tight, loose, ok; or clear for an undeclared pair that is fine."""
-    if pair["interference_mm"] > 0:
+    if pair["interference_mm"] > 0 or pair.get("interference_detected"):
         return "interference"
     gap = pair["clearance_mm"]
     if gap is None and pair["contact"]:
@@ -110,7 +110,8 @@ def fit_advice(
                 Advice(
                     "interference",
                     "error",
-                    f"{names} overlap by {pair['interference_mm']:.2f} mm as assembled: "
+                    (f"{names} overlap as assembled: " if pair.get("interference_detected")
+                     else f"{names} overlap by {pair['interference_mm']:.2f} mm as assembled: ") +
                     "they will not go together.",
                     f"Cut one back so they clear by params['fit']['{kind or 'slide'}'] "
                     f"({target:.2f} mm per side).",

@@ -24,6 +24,7 @@ from print3d.pipeline import ENGINES, _model_params, run_job, script_engine
 from print3d.printability import advise, analyze_mesh, analyze_slice, dfm_advice, worst_severity
 from print3d.project import inspect_project
 from print3d.sculta import run_sculta_script
+from print3d.sculptis import run_sculptis_script
 from print3d.solidcraft import parse_param_overrides, run_solidcraft_script
 from print3d.studio import SliceRequest, slice_plan
 from print3d.viewer import build_viewer
@@ -62,6 +63,8 @@ def cmd_model(args: argparse.Namespace) -> int:
         report = run_solidcraft_script(script, Path(args.out), params=params, param_overrides=overrides)
     elif engine == "sculta":
         report = run_sculta_script(script, Path(args.out), params=params)
+    elif engine == "sculptis":
+        report = run_sculptis_script(script, Path(args.out), params=params)
     else:
         report = run_model_script(script, Path(args.out), params=params)
     _print_json(report)
@@ -328,7 +331,7 @@ def build_parser() -> argparse.ArgumentParser:
     make_cmd.add_argument("prompt")
     make_cmd.add_argument(
         "--script",
-        help="Model script: Blender .py, Sculta .sculta or SolidCraft .json/.sc (default: the one in jobs/<slug>)",
+        help="Model script: Blender .py, Sculta .sculta, Sculptis .pipe or SolidCraft .json/.sc (default: the one in jobs/<slug>)",
     )
     make_cmd.add_argument(
         "--engine",
@@ -345,7 +348,7 @@ def build_parser() -> argparse.ArgumentParser:
     make_cmd.add_argument("--dry-run", action="store_true")
     make_cmd.set_defaults(func=cmd_make)
 
-    model_cmd = sub.add_parser("model", help="Run a Blender .py, Sculta .sculta or SolidCraft .json/.sc model to an STL")
+    model_cmd = sub.add_parser("model", help="Run a Blender .py, Sculta .sculta, Sculptis .pipe or SolidCraft .json/.sc model to an STL")
     model_cmd.add_argument("script")
     model_cmd.add_argument("out")
     model_cmd.add_argument("--prompt", default="")

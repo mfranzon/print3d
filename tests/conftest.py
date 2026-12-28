@@ -60,3 +60,4 @@ def isolate_cad_env(monkeypatch) -> None:
     """Keep host PRINT3D_CAD / SOLIDCRAFT_CLI_BIN settings out of unit tests."""
     monkeypatch.delenv("PRINT3D_CAD", raising=False)
     monkeypatch.delenv("SOLIDCRAFT_CLI_BIN", raising=False)
+    monkeypatch.delenv("SCULPTIS_BIN", raising=False)

@@ -26,8 +26,9 @@ Nothing here reaches the printer. The last step is a sentence handing the user a
 ## 1. Read the brief
 
 Before writing a model for a new job, call the MCP `doctor` tool or run
-`print3d doctor`. Resolve any missing or unavailable Blender or Bambu Studio
-dependency first. Studio is ready when its executable is found; a failed version
+`print3d doctor`. Resolve any missing or unavailable modelling engine and chosen slicer
+dependency first. For an explicitly chosen optional engine, check its own
+dependency entry rather than requiring Blender. Studio is ready when its executable is found; a failed version
 check is informational and does not block modelling. Windows and macOS read
 Studio metadata without launching it; Linux uses a best-effort help probe. Blender must pass its
 version probe. A null version means the probe could not identify a version;
@@ -90,6 +91,12 @@ Read `references/sculta.md` first; the contract above is Blender's.
 a `.json` / `.sc` design: `print3d make "<prompt>" --engine solidcraft`
 scaffolds `model.json` and supports `--param NAME=EXPR` overrides without
 requiring Blender. Read `references/solidcraft.md` first.
+
+**Sculptis instead of Blender.** When the user asks for Sculptis or passes a
+`.pipe` script, `print3d make "<prompt>" --engine sculptis` scaffolds
+`model.pipe`. Read `references/sculptis.md` first: it supports named closed
+parts, calibrated fit variables and headless assembled previews.
+
 
 ## 4. Run the loop until it goes green
 

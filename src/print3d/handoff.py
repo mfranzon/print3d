@@ -134,6 +134,13 @@ def _renders(
     parts: list[dict[str, Any]], job_dir: Path, out: Path, report: dict[str, Any] | None = None
 ) -> tuple[dict[str, Path], str]:
     model = (report or {}).get("model") or {}
+    if model.get("source") == "sculptis":
+        preview = model.get("preview")
+        if not preview or not Path(preview).is_file():
+            return {}, "Renders skipped: Sculptis preview not found"
+        target = out / "assembled.png"
+        shutil.copy2(preview, target)
+        return {"assembled": target}, ""
     if model.get("source") == "solidcraft":
         design_str = model.get("design")
         if not design_str or not Path(design_str).is_file():

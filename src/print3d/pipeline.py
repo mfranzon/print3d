@@ -39,6 +39,8 @@ from print3d.printability import (
 from print3d.project import extract_plate_png, inspect_project
 from print3d.sculta import SUFFIX as SCULTA_SUFFIX
 from print3d.sculta import ScultaError, run_sculta_script, scaffold_sculta, size_advice
+from print3d.sculptis import DEFAULT_SCRIPT as SCULPTIS_SCRIPT, SUFFIX as SCULPTIS_SUFFIX
+from print3d.sculptis import SculptisError, run_sculptis_script, scaffold_sculptis
 from print3d.solidcraft import (
     DEFAULT_DESIGN as SOLIDCRAFT_DESIGN,
     DEFAULT_SCRIPT as SOLIDCRAFT_SCRIPT,
@@ -54,12 +56,13 @@ from print3d.viewer import build_viewer
 MODEL_SCRIPT = "model.py"
 CAD_ENV = "PRINT3D_CAD"
 SCULTA_SCRIPT = "model.sculta"
-ENGINES = ("blender", "sculta", "solidcraft")
+ENGINES = ("blender", "sculta", "solidcraft", "sculptis")
 # The files a job's model can be in, by engine.
 JOB_SCRIPTS = {
     "blender": (MODEL_SCRIPT,),
     "sculta": (SCULTA_SCRIPT,),
     "solidcraft": (SOLIDCRAFT_SCRIPT, SOLIDCRAFT_DESIGN),
+    "sculptis": (SCULPTIS_SCRIPT,),
 }
 HISTORY = "history.jsonl"
 
@@ -84,6 +87,8 @@ def script_engine(script: Path) -> str:
     suffix = script.suffix.lower()
     if suffix == SCULTA_SUFFIX:
         return "sculta"
+    if suffix == SCULPTIS_SUFFIX:
+        return "sculptis"
     return "solidcraft" if suffix in SOLIDCRAFT_SUFFIXES else "blender"
 
 
@@ -133,6 +138,12 @@ def _resolve_script(brief: PrintBrief, job_dir: Path, script: Path | None, engin
         raise PipelineError(
             f"No model yet. A starter script is at {in_job} - write the part in it "
             "(Sculta, units are mm) and run again. See the skill's references/sculta.md."
+        )
+    if engine == "sculptis":
+        scaffold_sculptis(in_job, prompt=brief.prompt, size=size)
+        raise PipelineError(
+            f"No model yet. A starter script is at {in_job} - write the part in it "
+            "(Sculptis, units are mm). See the skill's references/sculptis.md."
         )
     if engine == "solidcraft":
         scaffold_solidcraft(in_job, prompt=brief.prompt, slug=brief.slug, size=size)
@@ -255,9 +266,11 @@ def _run_job(
                 )
             elif active_engine == "sculta":
                 report["model"] = run_sculta_script(model_script, mesh_path, params=model_params)
+            elif active_engine == "sculptis":
+                report["model"] = run_sculptis_script(model_script, mesh_path, params=model_params)
             else:
                 report["model"] = run_model_script(model_script, mesh_path, params=model_params)
-        except (BlenderError, ScultaError, SolidCraftError) as exc:
+        except (BlenderError, ScultaError, SolidCraftError, SculptisError) as exc:
             raise PipelineError(str(exc)) from exc
         report["model"]["source"] = active_engine
 

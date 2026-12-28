@@ -58,7 +58,7 @@ itself, so there is no Hermes config to edit.
 Start a new session afterwards. `hermes plugins update print3d` updates both;
 `hermes plugins remove print3d` removes both.
 
-Explicit `BLENDER_BIN`, `SOLIDCRAFT_CLI_BIN`, `PRUSA_SLICER_BIN`, `ELEGOO_SLICER_BIN` and `BAMBU_STUDIO_BIN` paths take
+Explicit `BLENDER_BIN`, `SOLIDCRAFT_CLI_BIN`, `SCULPTIS_BIN`, `PRUSA_SLICER_BIN`, `ELEGOO_SLICER_BIN` and `BAMBU_STUDIO_BIN` paths take
 precedence, followed by executables on `PATH`. On macOS, Blender and the
 slicers are also found in `/Applications`. On Linux, PrusaSlicer is also found
 via Flatpak (`com.prusa3d.PrusaSlicer`) and `~/Applications/PrusaSlicer*.AppImage`.
@@ -171,7 +171,7 @@ report no error, on octagons and other regular outlines
 ([#928](https://github.com/wrong-nebula/sculta/issues/928)). The mesh checks do
 not catch that, so every Sculta run warns you to compare the size it made with
 what you asked for.
-Several parts, colours and fits need Blender or SolidCraft. The hand-off renders
+Several parts, colours and fits need Blender, SolidCraft or Sculptis. The hand-off renders
 of a Sculta part, and the Hermes install, need Blender.
 
 ## SolidCraft, an optional CAD engine
@@ -195,6 +195,23 @@ DFM, printability, viewer, and slicing pipeline without Blender installed.
 `doctor` reports `solidcraft` as an optional dependency when found (or when
 `SOLIDCRAFT_CLI_BIN` is set). See `skills/print3d/references/solidcraft.md`.
 
+## Sculptis, an optional modelling engine
+
+[Sculptis](https://github.com/QromaDigital/sculptis) 0.1.14 is a small standalone
+modelling and rendering engine written in Blood. It can prepare single parts
+or named multi-part assemblies without Blender for modelling or handoff previews.
+
+```bash
+print3d make "a 40mm spacer" --engine sculptis   # writes model.pipe
+```
+
+Install the Windows executable or the portable Node CLI (`npm install -g
+sculptis@0.1.14`) separately. Use `SCULPTIS_BIN` to point to `sculptis.exe` or
+the package's `bin/sculptis.mjs`. Later runs find `model.pipe` automatically;
+use `PRINT3D_CAD=sculptis` for new jobs. The usual DFM, fit, photo, viewer and
+slicer workflows stay the same. See [the script contract](skills/print3d/references/sculptis.md)
+for millimetres, named parts, optional print metadata and limitations.
+
 ## What it runs and reaches
 
 - **Local programs:** Blender, to run the model scripts the agent writes and to
@@ -205,7 +222,7 @@ DFM, printability, viewer, and slicing pipeline without Blender installed.
   files (`make`, `fit_coupon`, `handoff`, `measure_*`, `fits` with values);
   the read-only tools run without asking. Sculta, if you opt in, is one more
   child process; its scripts are not Python, and `load()` reads only the folder
-  the script is in. SolidCraft, if you opt in, is another child process; its
+  the script is in. Sculptis, if opted in, runs as another child process with script file I/O disabled; SolidCraft, if you opt in, is another child process; its
   scripts are not Python either, but their file commands read and write with your
   user's permissions.
 - **Files:** jobs are written to `~/print3d/jobs` (or `$PRINT3D_JOBS`), and
@@ -277,7 +294,7 @@ fill in and run again.
 | `make "<prompt>"` | Model, check and slice; writes `jobs/<slug>/` |
 | `view <slug>` | Rebuild `jobs/<slug>/view.html`, the part in 3D |
 | `handoff <slug>` | Print sheet, renders, the `.3mf` and an STL per part, in `jobs/<slug>/handoff/` |
-| `model script out.stl` | Run a Blender (`.py`), Sculta (`.sculta`) or SolidCraft (`.json`/`.sc`) script to an STL |
+| `model script out.stl` | Run a Blender (`.py`), Sculta (`.sculta`), Sculptis (`.pipe`) or SolidCraft (`.json`/`.sc`) script to an STL |
 | `slice model.stl` | Check and slice an existing mesh |
 | `check model.stl` | Structural mesh and printability checks |
 | `inspect job.gcode.3mf` | Time, filament and layers of a sliced `.gcode.3mf` or `.gcode` |
