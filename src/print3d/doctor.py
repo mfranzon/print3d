@@ -14,6 +14,7 @@ from print3d.app_version import macos_bundle_version, windows_file_version
 from print3d.blender import BlenderError, find_blender
 from print3d.printers import printer_info
 from print3d.sculta import SCULTA_ENV, ScultaError, find_sculta, require_version
+from print3d.sculptis import SCULPTIS_ENV, SculptisError, find_sculptis, require_version as sculptis_version
 from print3d.solidcraft import SOLIDCRAFT_ENV, SolidCraftError, find_solidcraft, solidcraft_version
 from print3d.studio import StudioError, find_slicer
 
@@ -70,6 +71,13 @@ def discover_dependencies() -> dict[str, dict[str, Any]]:
                 "optional": True,
                 "message": str(exc),
             }
+    try:
+        checks["sculptis"] = {"path": str(find_sculptis()), "version": None, "ready": True,
+                              "status": "available", "optional": True, "message": "Executable found."}
+    except SculptisError as exc:
+        if os.environ.get(SCULPTIS_ENV, "").strip():
+            checks["sculptis"] = {"path": None, "version": None, "ready": False, "status": "missing",
+                                  "optional": True, "message": str(exc)}
     return checks
 
 
@@ -121,6 +129,12 @@ def dependency_status() -> dict[str, Any]:
             continue
         if name == "solidcraft":
             _check_solidcraft(check)
+            continue
+        if name == "sculptis":
+            try:
+                check.update(version=sculptis_version(Path(check["path"])), message="Dependency probe succeeded.")
+            except SculptisError as exc:
+                check.update(status="unavailable", ready=False, message=str(exc))
             continue
         # Studio readiness is discovery-based. Its GUI startup/help behavior
         # must not prevent modelling; the version probe is informational only.

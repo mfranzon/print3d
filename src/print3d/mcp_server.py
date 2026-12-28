@@ -41,7 +41,7 @@ the fix to apply to the script. Iterate until no note is at `error`, then hand t
 user the .3mf path and name the printer in the report's `printer`.
 
 Call `doctor` before writing a model for a new job; resolve missing or unavailable
-dependencies first. Read guide("workflow") before the first run. From a photo of
+dependencies for the chosen modelling engine and slicer first; Blender is the default. Read guide("workflow") before the first run. From a photo of
 an object, also read
 guide("from-photo"): it records every dimension with its evidence and adds a
 likeness check against the photo. To replace something sold in a shop, read
@@ -58,6 +58,7 @@ GUIDES = {
     "modelling": "references/modelling.md",
     "sculta": "references/sculta.md",
     "solidcraft": "references/solidcraft.md",
+    "sculptis": "references/sculptis.md",
     "from-photo": "references/from-photo.md",
     "from-listing": "references/from-listing.md",
     "parts": "references/parts-and-fits.md",
@@ -109,6 +110,7 @@ def doctor() -> str:
     `sculta`, the opt-in engine, is listed only when installed or named by $SCULTA_BIN, and never affects `ready`.
     `solidcraft`, the opt-in CAD engine, is listed only when installed or named by
     $SOLIDCRAFT_CLI_BIN, and never affects `ready`.
+    `sculptis` is optional; set $SCULPTIS_BIN to its executable or portable JS entry.
     Does not create jobs or change agent settings.
     """
     return _json(dependency_status())
@@ -116,9 +118,9 @@ def doctor() -> str:
 
 @tool(read_only=True)
 def guide(
-    topic: Literal["workflow", "modelling", "sculta", "solidcraft", "from-photo", "from-listing", "parts"]
+    topic: Literal["workflow", "modelling", "sculta", "solidcraft", "sculptis", "from-photo", "from-listing", "parts"]
 ) -> str:
-    """How to use print3d: the loop, bpy recipes and gotchas, the opt-in Sculta and SolidCraft engines,
+    """How to use print3d: the loop, bpy recipes and gotchas, the opt-in Sculta, SolidCraft and Sculptis engines,
     reverse-engineering from a photo or a shop listing, and multi-part, multi-colour models with fits."""
     return (skill_dir() / GUIDES[topic]).read_text(encoding="utf-8")
 
@@ -128,7 +130,7 @@ def make(
     prompt: str,
     script: str | None = None,
     mesh: str | None = None,
-    engine: Literal["blender", "sculta", "solidcraft"] | None = None,
+    engine: Literal["blender", "sculta", "solidcraft", "sculptis"] | None = None,
     param_overrides: dict[str, str] | None = None,
     color: str | None = None,
     dry_run: bool = False,
@@ -136,7 +138,8 @@ def make(
     """Model, check and slice. With no model yet, writes a starter model.py (or model.json for SolidCraft) and names its path.
 
     `engine` is Blender unless the user asks for Sculta (single parts only; read guide("sculta")),
-    which writes model.sculta, or SolidCraft (read guide("solidcraft")), which writes model.json.
+    which writes model.sculta, SolidCraft (read guide("solidcraft")), which writes model.json,
+    or Sculptis (read guide("sculptis")), which writes model.pipe.
     Later runs use the script the job has. `param_overrides` passes `--param NAME=EXPR` to
     `solidcraft-cli` without editing the file.
     Returns the report, then the plate preview and any likeness overlays.
