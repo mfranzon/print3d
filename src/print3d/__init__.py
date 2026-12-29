@@ -1,3 +1,3 @@
 """Prompt-to-slice pipeline for Bambu Studio on a Bambu Lab X2D, P2S, X1 Carbon or A1."""
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
