@@ -47,6 +47,10 @@ class Presets:
     # vendor tree in that slicer's system profiles the presets come from.
     slicer: str = "bambu"
     vendor: str = "BBL"
+    # How the machine moves, for the viewer's print simulation: "corexy" (the bed
+    # only drops), "bedslinger" (the bed is the Y axis) or "cantilever" (a
+    # bedslinger whose arm stands on one post).
+    motion: str = "corexy"
 
 
 PRESETS: dict[str, Presets] = {
@@ -69,6 +73,7 @@ PRESETS: dict[str, Presets] = {
         machine="Bambu Lab A1 0.4 nozzle",
         process="0.20mm Standard @BBL A1",
         filament="Bambu PLA Basic @BBL A1",
+        motion="bedslinger",
     ),
     "elegoo-cc-0.4": Presets(
         machine="Elegoo Centauri Carbon 0.4 nozzle",
@@ -99,6 +104,7 @@ PRESETS: dict[str, Presets] = {
         bed_type="Satin steel sheet",
         slicer="prusa",
         vendor="PrusaResearch",
+        motion="bedslinger",
     ),
     "prusa-mini-0.4": Presets(
         machine="Prusa MINI & MINI+ 0.4",
@@ -107,6 +113,7 @@ PRESETS: dict[str, Presets] = {
         bed_type="Smooth PEI sheet",
         slicer="prusa",
         vendor="PrusaResearch",
+        motion="cantilever",
     ),
 }
 
